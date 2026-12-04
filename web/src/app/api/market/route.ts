@@ -120,7 +120,10 @@ async function fetchSpotGoldCandles(timeframe: string): Promise<Candle[] | null>
   try {
     const interval = BINANCE_INTERVAL_MAP[timeframe] || "15m";
     const url = `https://api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=200`;
-    const res = await fetch(url, { next: { revalidate: 15 } });
+    const res = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+      next: { revalidate: 15 },
+    });
     if (!res.ok) return null;
     const rows = await res.json();
     if (!Array.isArray(rows)) return null;
