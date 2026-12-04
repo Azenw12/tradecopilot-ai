@@ -109,6 +109,37 @@ async function fetchYahooFinance(symbol: string, timeframe: string): Promise<Can
   return candles.slice(-180);
 }
 
+const BINANCE_INTERVAL_MAP: Record<string, string> = {
+  M5: "5m",
+  M15: "15m",
+  H1: "1h",
+  H4: "4h",
+};
+
+async function fetchSpotGoldCandles(timeframe: string): Promise<Candle[] | null> {
+  try {
+    const interval = BINANCE_INTERVAL_MAP[timeframe] || "15m";
+    const url = `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=180`;
+    const res = await fetch(url, { next: { revalidate: 15 } });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return null;
+
+    return rows
+      .map((r: unknown[]) => ({
+        time: Math.floor(Number(r[0]) / 1000),
+        open: parseFloat(String(r[1])),
+        high: parseFloat(String(r[2])),
+        low: parseFloat(String(r[3])),
+        close: parseFloat(String(r[4])),
+        volume: parseFloat(String(r[5])) || 0,
+      }))
+      .filter((c: Candle) => !Number.isNaN(c.close));
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const symbol = (searchParams.get("symbol") || "XAUUSD").toUpperCase();
@@ -117,6 +148,14 @@ export async function GET(req: NextRequest) {
   try {
     let source = "twelvedata";
     let candles = await fetchTwelveData(symbol, timeframe);
+
+    if ((!candles || candles.length < 30) && symbol === "XAUUSD") {
+      const spotCandles = await fetchSpotGoldCandles(timeframe);
+      if (spotCandles && spotCandles.length >= 30) {
+        source = "binance_spot_paxg";
+        candles = spotCandles;
+      }
+    }
 
     if (!candles || candles.length < 30) {
       source = "yahoo_finance";
