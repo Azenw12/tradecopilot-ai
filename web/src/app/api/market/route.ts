@@ -119,7 +119,7 @@ const BINANCE_INTERVAL_MAP: Record<string, string> = {
 async function fetchSpotGoldCandles(timeframe: string): Promise<Candle[] | null> {
   try {
     const interval = BINANCE_INTERVAL_MAP[timeframe] || "15m";
-    const url = `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=200`;
+    const url = `https://api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=200`;
     const res = await fetch(url, { next: { revalidate: 15 } });
     if (!res.ok) return null;
     const rows = await res.json();
@@ -140,6 +140,25 @@ async function fetchSpotGoldCandles(timeframe: string): Promise<Candle[] | null>
   }
 }
 
+async function fetchSwissquoteXauMid(): Promise<number | null> {
+  try {
+    const res = await fetch(
+      "https://forex-data-feed.swissquote.com/public-quotes/bbo/instrument/XAU/USD",
+      { next: { revalidate: 10 } }
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const prices = json?.[0]?.spreadProfilePrices?.[0];
+    if (!prices) return null;
+    const bid = Number(prices.bid);
+    const ask = Number(prices.ask);
+    if (Number.isNaN(bid) || Number.isNaN(ask)) return null;
+    return (bid + ask) / 2;
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const symbol = (searchParams.get("symbol") || "XAUUSD").toUpperCase();
@@ -152,8 +171,21 @@ export async function GET(req: NextRequest) {
     if ((!candles || candles.length < 30) && symbol === "XAUUSD") {
       const spotCandles = await fetchSpotGoldCandles(timeframe);
       if (spotCandles && spotCandles.length >= 30) {
-        source = "binance_spot_paxg";
-        candles = spotCandles;
+        const sqMid = await fetchSwissquoteXauMid();
+        if (sqMid !== null) {
+          const offset = sqMid - spotCandles[spotCandles.length - 1].close;
+          candles = spotCandles.map((c) => ({
+            ...c,
+            open: c.open + offset,
+            high: c.high + offset,
+            low: c.low + offset,
+            close: c.close + offset,
+          }));
+          source = "swissquote_spot";
+        } else {
+          candles = spotCandles;
+          source = "binance_vision_paxg";
+        }
       }
     }
 
