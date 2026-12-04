@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import TradingChart from "@/components/TradingChart";
-import { analyzeMarket, calculateLotSize, Candle, SmcAnalysis } from "@/lib/analyzer";
+import { calculateLotSize, Candle, SmcAnalysis } from "@/lib/analyzer";
 
 const SYMBOLS = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "USDJPY"];
 const TIMEFRAMES = ["M5", "M15", "H1", "H4"];
@@ -84,10 +84,8 @@ function priceToPips(distance: number, symbol: string): number {
 export default function DashboardPage() {
   const [symbol, setSymbol] = useState("XAUUSD");
   const [timeframe, setTimeframe] = useState("M15");
-  const [rawCandles, setRawCandles] = useState<Candle[]>([]);
-  const [rawAnalysis, setRawAnalysis] = useState<SmcAnalysis | null>(null);
-  const [priceOffset, setPriceOffset] = useState<number>(0);
-  const [mt5PriceInput, setMt5PriceInput] = useState<string>("");
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [analysis, setAnalysis] = useState<SmcAnalysis | null>(null);
   const [dataSource, setDataSource] = useState<string>("");
   const [loadingMarket, setLoadingMarket] = useState(false);
 
@@ -171,8 +169,8 @@ export default function DashboardPage() {
       const res = await fetch(`/api/market?symbol=${symbol}&timeframe=${timeframe}`);
       const data = await res.json();
       if (data.ok) {
-        setRawCandles(data.candles);
-        setRawAnalysis(data.analysis);
+        setCandles(data.candles);
+        setAnalysis(data.analysis);
         setDataSource(data.source);
       }
     } finally {
@@ -216,58 +214,6 @@ export default function DashboardPage() {
       clearInterval(interval);
     };
   }, [pollMt5]);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("tradecopilot_price_offset");
-      if (saved !== null) {
-        const parsed = parseFloat(saved);
-        if (!Number.isNaN(parsed)) setPriceOffset(parsed);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  const candles = useMemo(() => {
-    if (priceOffset === 0 || rawCandles.length === 0) return rawCandles;
-    return rawCandles.map((c) => ({
-      ...c,
-      open: c.open + priceOffset,
-      high: c.high + priceOffset,
-      low: c.low + priceOffset,
-      close: c.close + priceOffset,
-    }));
-  }, [rawCandles, priceOffset]);
-
-  const analysis = useMemo(() => {
-    if (priceOffset === 0) return rawAnalysis;
-    if (candles.length === 0) return rawAnalysis;
-    return analyzeMarket(symbol, timeframe, candles);
-  }, [priceOffset, rawAnalysis, candles, symbol, timeframe]);
-
-  const handleApplyMt5Price = () => {
-    const mt5Val = parseFloat(mt5PriceInput);
-    if (Number.isNaN(mt5Val) || rawCandles.length === 0) return;
-    const rawPrice = rawCandles[rawCandles.length - 1].close;
-    const nextOffset = mt5Val - rawPrice;
-    setPriceOffset(nextOffset);
-    try {
-      localStorage.setItem("tradecopilot_price_offset", String(nextOffset));
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleResetPriceOffset = () => {
-    setPriceOffset(0);
-    setMt5PriceInput("");
-    try {
-      localStorage.removeItem("tradecopilot_price_offset");
-    } catch {
-      // ignore
-    }
-  };
 
   const circuitBreaker = useMemo(() => {
     if (
@@ -498,45 +444,6 @@ export default function DashboardPage() {
                 {riskState.currency} • {riskState.accountType}
               </span>
             </button>
-
-            {/* Broker Price Sync / Offset */}
-            <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#090d16] px-2 py-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                MT5 Price
-              </span>
-              <input
-                type="number"
-                step="any"
-                value={mt5PriceInput}
-                onChange={(e) => setMt5PriceInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleApplyMt5Price();
-                }}
-                placeholder={
-                  rawCandles.length > 0
-                    ? rawCandles[rawCandles.length - 1].close.toFixed(2)
-                    : "3750.00"
-                }
-                className="w-20 bg-transparent text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleApplyMt5Price}
-                className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/30"
-              >
-                Sync
-              </button>
-              {priceOffset !== 0 && (
-                <button
-                  type="button"
-                  onClick={handleResetPriceOffset}
-                  title={`Reset offset (${priceOffset > 0 ? "+" : ""}${priceOffset.toFixed(2)})`}
-                  className="rounded bg-slate-800 px-1 py-0.5 text-[10px] text-amber-300 hover:text-amber-200"
-                >
-                  ×
-                </button>
-              )}
-            </div>
 
             {/* Status Badge */}
             <div

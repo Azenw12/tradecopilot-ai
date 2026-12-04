@@ -119,7 +119,7 @@ const BINANCE_INTERVAL_MAP: Record<string, string> = {
 async function fetchSpotGoldCandles(timeframe: string): Promise<Candle[] | null> {
   try {
     const interval = BINANCE_INTERVAL_MAP[timeframe] || "15m";
-    const url = `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=180`;
+    const url = `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=200`;
     const res = await fetch(url, { next: { revalidate: 15 } });
     if (!res.ok) return null;
     const rows = await res.json();
