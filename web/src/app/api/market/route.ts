@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { analyzeMarket, Candle } from "@/lib/analyzer";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const YAHOO_SYMBOL_MAP: Record<string, string> = {
   XAUUSD: "GC=F",
@@ -111,23 +112,54 @@ async function fetchYahooFinance(symbol: string, timeframe: string): Promise<Can
   return candles.slice(-180);
 }
 
-async function fetchSwissquoteXauMid(): Promise<number | null> {
+async function fetchSpotGoldPrice(): Promise<{
+  price: number | null;
+  source?: string;
+  error?: string;
+}> {
+  const errs: string[] = [];
+
+  // Source 1: gold-api.com
   try {
-    const res = await fetch(
-      "https://forex-data-feed.swissquote.com/public-quotes/bbo/instrument/XAU/USD",
-      { cache: "no-store" }
-    );
-    if (!res.ok) return null;
-    const json = await res.json();
-    const prices = json?.[0]?.spreadProfilePrices?.[0];
-    if (!prices) return null;
-    const bid = Number(prices.bid);
-    const ask = Number(prices.ask);
-    if (Number.isNaN(bid) || Number.isNaN(ask)) return null;
-    return (bid + ask) / 2;
+    const res = await fetch("https://api.gold-api.com/price/XAU", {
+      cache: "no-store",
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const price = Number(data?.price);
+      if (!Number.isNaN(price) && price > 1000) {
+        return { price, source: "gold_api_spot" };
+      }
+      errs.push("goldapi_invalid");
+    } else {
+      errs.push(`goldapi_${res.status}`);
+    }
   } catch {
-    return null;
+    errs.push("goldapi_err");
   }
+
+  // Source 2: goldprice.org
+  try {
+    const res = await fetch("https://data-asg.goldprice.org/dbXRates/USD", {
+      cache: "no-store",
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const price = Number(data?.items?.[0]?.xauPrice);
+      if (!Number.isNaN(price) && price > 1000) {
+        return { price, source: "goldprice_spot" };
+      }
+      errs.push("goldprice_invalid");
+    } else {
+      errs.push(`goldprice_${res.status}`);
+    }
+  } catch {
+    errs.push("goldprice_err");
+  }
+
+  return { price: null, error: errs.join(",") || "spot_err" };
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -147,9 +179,9 @@ export async function GET(req: NextRequest) {
     }
 
     if (symbol === "XAUUSD" && candles.length > 0) {
-      const spotPrice = await fetchSwissquoteXauMid();
-      if (spotPrice !== null) {
-        const offset = spotPrice - candles[candles.length - 1].close;
+      const spot = await fetchSpotGoldPrice();
+      if (spot.price !== null && spot.source) {
+        const offset = spot.price - candles[candles.length - 1].close;
         candles = candles.map((c) => ({
           ...c,
           open: round2(c.open + offset),
@@ -157,7 +189,9 @@ export async function GET(req: NextRequest) {
           low: round2(c.low + offset),
           close: round2(c.close + offset),
         }));
-        source = "swissquote_spot";
+        source = spot.source;
+      } else {
+        source = `${source} (${spot.error || "spot_err"})`;
       }
     }
 
