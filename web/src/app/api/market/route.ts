@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeMarket, Candle } from "@/lib/analyzer";
 
+export const dynamic = "force-dynamic";
+
 const YAHOO_SYMBOL_MAP: Record<string, string> = {
   XAUUSD: "GC=F",
   BTCUSD: "BTC-USD",
@@ -109,45 +111,11 @@ async function fetchYahooFinance(symbol: string, timeframe: string): Promise<Can
   return candles.slice(-180);
 }
 
-const BINANCE_INTERVAL_MAP: Record<string, string> = {
-  M5: "5m",
-  M15: "15m",
-  H1: "1h",
-  H4: "4h",
-};
-
-async function fetchSpotGoldCandles(timeframe: string): Promise<Candle[] | null> {
-  try {
-    const interval = BINANCE_INTERVAL_MAP[timeframe] || "15m";
-    const url = `https://api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=200`;
-    const res = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0" },
-      next: { revalidate: 15 },
-    });
-    if (!res.ok) return null;
-    const rows = await res.json();
-    if (!Array.isArray(rows)) return null;
-
-    return rows
-      .map((r: unknown[]) => ({
-        time: Math.floor(Number(r[0]) / 1000),
-        open: parseFloat(String(r[1])),
-        high: parseFloat(String(r[2])),
-        low: parseFloat(String(r[3])),
-        close: parseFloat(String(r[4])),
-        volume: parseFloat(String(r[5])) || 0,
-      }))
-      .filter((c: Candle) => !Number.isNaN(c.close));
-  } catch {
-    return null;
-  }
-}
-
 async function fetchSwissquoteXauMid(): Promise<number | null> {
   try {
     const res = await fetch(
       "https://forex-data-feed.swissquote.com/public-quotes/bbo/instrument/XAU/USD",
-      { next: { revalidate: 10 } }
+      { cache: "no-store" }
     );
     if (!res.ok) return null;
     const json = await res.json();
@@ -162,6 +130,8 @@ async function fetchSwissquoteXauMid(): Promise<number | null> {
   }
 }
 
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const symbol = (searchParams.get("symbol") || "XAUUSD").toUpperCase();
@@ -171,30 +141,24 @@ export async function GET(req: NextRequest) {
     let source = "twelvedata";
     let candles = await fetchTwelveData(symbol, timeframe);
 
-    if ((!candles || candles.length < 30) && symbol === "XAUUSD") {
-      const spotCandles = await fetchSpotGoldCandles(timeframe);
-      if (spotCandles && spotCandles.length >= 30) {
-        const sqMid = await fetchSwissquoteXauMid();
-        if (sqMid !== null) {
-          const offset = sqMid - spotCandles[spotCandles.length - 1].close;
-          candles = spotCandles.map((c) => ({
-            ...c,
-            open: c.open + offset,
-            high: c.high + offset,
-            low: c.low + offset,
-            close: c.close + offset,
-          }));
-          source = "swissquote_spot";
-        } else {
-          candles = spotCandles;
-          source = "binance_vision_paxg";
-        }
-      }
-    }
-
     if (!candles || candles.length < 30) {
       source = "yahoo_finance";
       candles = await fetchYahooFinance(symbol, timeframe);
+    }
+
+    if (symbol === "XAUUSD" && candles.length > 0) {
+      const spotPrice = await fetchSwissquoteXauMid();
+      if (spotPrice !== null) {
+        const offset = spotPrice - candles[candles.length - 1].close;
+        candles = candles.map((c) => ({
+          ...c,
+          open: round2(c.open + offset),
+          high: round2(c.high + offset),
+          low: round2(c.low + offset),
+          close: round2(c.close + offset),
+        }));
+        source = "swissquote_spot";
+      }
     }
 
     const analysis = analyzeMarket(symbol, timeframe, candles);
