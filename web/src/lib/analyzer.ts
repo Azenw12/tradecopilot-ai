@@ -550,9 +550,9 @@ export function analyzeMarket(
     Math.max(0.1, Math.abs(entryMid - rawStopLoss))
   );
   const stopLoss = isSell ? entryMid + riskDist : entryMid - riskDist;
-  const tp1 = isSell ? entryMid - riskDist * 1.5 : entryMid + riskDist * 1.5;
-  const tp2 = isSell ? entryMid - riskDist * 3.0 : entryMid + riskDist * 3.0;
-  const tp3 = isSell ? entryMid - riskDist * 4.5 : entryMid + riskDist * 4.5;
+  const tp1 = isSell ? entryMid - riskDist * 1.0 : entryMid + riskDist * 1.0;
+  const tp2 = isSell ? entryMid - riskDist * 2.0 : entryMid + riskDist * 2.0;
+  const tp3 = isSell ? entryMid - riskDist * 3.0 : entryMid + riskDist * 3.0;
 
   return {
     symbol,

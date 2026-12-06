@@ -29,7 +29,7 @@ const DEFAULT_USD_TO_IDR = 18342;
 
 type Currency = "USD" | "IDR";
 type AccountType = "Standard" | "Cent";
-type SetupStatus = "SCANNING" | "RUNNING" | "PARTIAL_BE";
+type SetupStatus = "SCANNING" | "RUNNING" | "TP1_HIT" | "PARTIAL_BE";
 
 interface LockedSetup {
   pair: string;
@@ -41,6 +41,8 @@ interface LockedSetup {
   tp2: number;
   tp3: number;
   lotSize: number;
+  lockedAt: string;
+  entryTouched: boolean;
 }
 
 interface TradeRecord {
@@ -144,6 +146,7 @@ export default function DashboardPage() {
   const [auditorVerdict, setAuditorVerdict] = useState<"GO" | "NO-GO" | null>(null);
   const [auditorLoading, setAuditorLoading] = useState(false);
   const [copiedSetup, setCopiedSetup] = useState(false);
+  const [autoNotice, setAutoNotice] = useState<string | null>(null);
 
   // Load risk state from localStorage on mount + auto-reset if WIB date changed
   useEffect(() => {
@@ -337,10 +340,7 @@ export default function DashboardPage() {
   }, [riskState.balance, riskState.currency, riskState.accountType, riskState.usdToIdr, riskPct, slDistance, symbol]);
 
   const activeSetup = useMemo(() => {
-    if (
-      (riskState.setupStatus === "RUNNING" || riskState.setupStatus === "PARTIAL_BE") &&
-      riskState.lockedSetup
-    ) {
+    if (riskState.setupStatus !== "SCANNING" && riskState.lockedSetup) {
       return riskState.lockedSetup;
     }
     if (!analysis) return null;
@@ -354,30 +354,130 @@ export default function DashboardPage() {
       tp2: analysis.tp2,
       tp3: analysis.tp3,
       lotSize: positionCalc.lotSize,
+      lockedAt: "",
+      entryTouched: false,
     };
   }, [riskState.setupStatus, riskState.lockedSetup, analysis, symbol, timeframe, positionCalc.lotSize]);
 
-  const handleLockSetup = () => {
-    if (!analysis || circuitBreaker.isLocked) return;
-    const snapshot: LockedSetup = {
-      pair: symbol,
-      timeframe,
-      bias: analysis.bias,
-      entry: analysis.entryZone.mid,
-      stopLoss: analysis.stopLoss,
-      tp1: analysis.tp1,
-      tp2: analysis.tp2,
-      tp3: analysis.tp3,
-      lotSize: positionCalc.lotSize,
-    };
-    updateRiskState((prev) => ({
-      ...prev,
-      setupStatus: "RUNNING",
-      lockedSetup: snapshot,
-    }));
-  };
+  // Autonomous Setup Engine: Auto-Lock & Auto-Lifecycle
+  useEffect(() => {
+    if (circuitBreaker.isLocked) return;
+
+    // 1. Auto-Lock when SCANNING and valid BUY/SELL signal appears
+    if (
+      riskState.setupStatus === "SCANNING" &&
+      analysis &&
+      (analysis.bias === "BUY" || analysis.bias === "SELL")
+    ) {
+      const nowStr = new Date().toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const snapshot: LockedSetup = {
+        pair: symbol,
+        timeframe,
+        bias: analysis.bias,
+        entry: analysis.entryZone.mid,
+        stopLoss: analysis.stopLoss,
+        tp1: analysis.tp1,
+        tp2: analysis.tp2,
+        tp3: analysis.tp3,
+        lotSize: positionCalc.lotSize,
+        lockedAt: nowStr,
+        entryTouched: false,
+      };
+      updateRiskState((prev) => ({
+        ...prev,
+        setupStatus: "RUNNING",
+        lockedSetup: snapshot,
+      }));
+      return;
+    }
+
+    // 2. Monitor live price against lockedSetup
+    const locked = riskState.lockedSetup;
+    if (
+      riskState.setupStatus === "SCANNING" ||
+      !locked ||
+      locked.pair !== symbol ||
+      candles.length === 0
+    ) {
+      return;
+    }
+
+    const last = candles[candles.length - 1];
+    const isBuy = locked.bias === "BUY";
+    const touchedNow = isBuy ? last.low <= locked.entry : last.high >= locked.entry;
+    const entryTouched = locked.entryTouched || touchedNow;
+
+    const hitTp3 = isBuy ? last.high >= locked.tp3 : last.low <= locked.tp3;
+    const hitTp2 = isBuy ? last.high >= locked.tp2 : last.low <= locked.tp2;
+    const hitTp1 = isBuy ? last.high >= locked.tp1 : last.low <= locked.tp1;
+    const hitSl = isBuy ? last.low <= locked.stopLoss : last.high >= locked.stopLoss;
+
+    if (!entryTouched && (hitTp2 || hitSl)) {
+      setAutoNotice("SETUP EXPIRED / MISSED — Harga lari sebelum pullback. Kembali ke SCANNING.");
+      updateRiskState((prev) => ({
+        ...prev,
+        setupStatus: "SCANNING",
+        lockedSetup: null,
+      }));
+      return;
+    }
+
+    if (entryTouched && hitSl) {
+      setAutoNotice("SL HIT — Setup dibuka kembali ke SCANNING.");
+      updateRiskState((prev) => ({
+        ...prev,
+        setupStatus: "SCANNING",
+        lockedSetup: null,
+      }));
+      return;
+    }
+
+    if (hitTp3) {
+      setAutoNotice("ALL TP HIT (TP3) — Silakan catat profit di Quick Trade Logger.");
+      updateRiskState((prev) => ({
+        ...prev,
+        setupStatus: "SCANNING",
+        lockedSetup: null,
+      }));
+      return;
+    }
+
+    if (riskState.setupStatus === "RUNNING" && hitTp1) {
+      updateRiskState((prev) => ({
+        ...prev,
+        setupStatus: "TP1_HIT",
+        lockedSetup: prev.lockedSetup
+          ? { ...prev.lockedSetup, entryTouched }
+          : null,
+      }));
+      return;
+    }
+
+    if (touchedNow && !locked.entryTouched) {
+      updateRiskState((prev) => ({
+        ...prev,
+        lockedSetup: prev.lockedSetup
+          ? { ...prev.lockedSetup, entryTouched: true }
+          : null,
+      }));
+    }
+  }, [
+    analysis,
+    candles,
+    symbol,
+    timeframe,
+    positionCalc.lotSize,
+    circuitBreaker.isLocked,
+    riskState.setupStatus,
+    riskState.lockedSetup,
+    updateRiskState,
+  ]);
 
   const handleUnlockSetup = () => {
+    setAutoNotice(null);
     updateRiskState((prev) => ({
       ...prev,
       setupStatus: "SCANNING",
@@ -549,27 +649,36 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#090d16] text-slate-100">
+    <div className="min-h-screen bg-[#09090B] text-zinc-100">
       <div className="mx-auto max-w-[1440px] space-y-3 p-3 pb-24 md:p-4 md:pb-24">
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#111827] px-4 py-2.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#27272A] bg-[#111113] px-4 py-2.5">
           <div className="flex items-center gap-3">
-            <Activity className="h-5 w-5 text-sky-400" />
-            <span className="text-base font-bold tracking-tight text-white">
-              TradeCopilot AI
+            <Activity className="h-4 w-4 text-sky-400" />
+            <span className="text-sm font-extrabold tracking-wider text-white">
+              ZEN MARKET DESK
             </span>
-            <span className="hidden text-xs text-slate-400 md:inline">
-              • Local Storage
+            <span
+              className={`flex items-center gap-1.5 text-[11px] font-mono font-semibold ${
+                analysis?.session === "MARKET CLOSED (WEEKEND)"
+                  ? "text-amber-400"
+                  : "text-emerald-400"
+              }`}
+            >
+              <span>●</span>
+              {analysis?.session === "MARKET CLOSED (WEEKEND)"
+                ? "MARKET CLOSED"
+                : "LIVE FEED"}
             </span>
-            <div className="flex items-center rounded-lg border border-slate-700 bg-[#090d16] p-0.5 text-[11px] font-semibold">
-              <span className="rounded-md bg-sky-500/20 px-2 py-0.5 text-sky-300">
-                XAUUSD / Forex
+            <div className="flex items-center rounded-md border border-[#27272A] bg-[#09090B] p-0.5 text-[11px] font-semibold">
+              <span className="rounded bg-[#18181B] px-2 py-0.5 text-white">
+                XAUUSD / FOREX
               </span>
               <Link
                 href="/saham"
-                className="rounded-md px-2 py-0.5 text-slate-400 transition hover:text-white"
+                className="rounded px-2 py-0.5 text-zinc-400 transition hover:text-white"
               >
-                IDX Saham
+                IDX SAHAM
               </Link>
             </div>
             {analysis && (
@@ -793,15 +902,31 @@ export default function DashboardPage() {
               />
             </div>
 
-            {/* PARTIAL_BE Warning Banner */}
-            {riskState.setupStatus === "PARTIAL_BE" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/60 bg-amber-500/15 px-4 py-3 text-amber-200">
+            {/* Auto-Lifecycle Notice */}
+            {autoNotice && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-sky-200">
+                <span className="text-xs font-semibold">{autoNotice}</span>
+                <button
+                  onClick={() => setAutoNotice(null)}
+                  className="text-xs font-bold text-sky-300 hover:text-white"
+                >
+                  Tutup
+                </button>
+              </div>
+            )}
+
+            {/* TP1_HIT / PARTIAL_BE Warning Banner */}
+            {(riskState.setupStatus === "TP1_HIT" ||
+              riskState.setupStatus === "PARTIAL_BE") && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/60 bg-amber-500/15 px-4 py-3 text-amber-200">
                 <span className="text-xs font-extrabold tracking-wide">
-                  POSISI RUNNING — GESER SL KE ENTRY (BE)
+                  {riskState.setupStatus === "TP1_HIT"
+                    ? "TP1 (1:1) HIT — TP FULL / GESER SL KE BE"
+                    : "PARTIAL_BE — GESER SL KE ENTRY"}
                 </span>
                 <button
                   onClick={handleCloseBreakeven}
-                  className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                  className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
                 >
                   Tutup BE (0)
                 </button>
@@ -810,41 +935,36 @@ export default function DashboardPage() {
 
             {/* Active Trade Setup & Execution Plan */}
             {activeSetup && (
-              <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+              <div className="rounded-md border border-[#27272A] bg-[#111113] p-3.5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
                       <Target className="h-3.5 w-3.5 text-emerald-400" />
                       Active Trade Setup &amp; Execution Plan
                     </h2>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold ${
                         riskState.setupStatus === "SCANNING"
-                          ? "bg-slate-800 text-slate-400"
-                          : riskState.setupStatus === "PARTIAL_BE"
+                          ? "bg-[#18181B] text-zinc-400 border border-[#27272A]"
+                          : riskState.setupStatus === "TP1_HIT" ||
+                            riskState.setupStatus === "PARTIAL_BE"
                           ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
                           : "bg-sky-500/20 text-sky-300 border border-sky-500/40"
                       }`}
                     >
-                      {riskState.setupStatus}
+                      {riskState.setupStatus === "SCANNING"
+                        ? "SCANNING"
+                        : "SETUP TERKUNCI — MENUNGGU EKSEKUSI / TP"}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {riskState.setupStatus === "SCANNING" ? (
-                      <button
-                        onClick={handleLockSetup}
-                        disabled={circuitBreaker.isLocked || activeSetup.bias === "WAIT"}
-                        className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        Lock / Ambil Setup
-                      </button>
-                    ) : (
+                    {riskState.setupStatus !== "SCANNING" && (
                       <button
                         onClick={handleUnlockSetup}
-                        className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 transition hover:bg-rose-500/25"
+                        className="rounded-md border border-[#27272A] bg-[#18181B] px-3 py-1.5 text-xs font-semibold text-zinc-300 transition hover:border-zinc-500 hover:text-white"
                       >
-                        Batal / Unlock
+                        Cari Ulang Setup
                       </button>
                     )}
 

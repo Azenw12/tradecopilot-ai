@@ -48,12 +48,12 @@ export default function TradingChart({
 
     const chart = createChart(container, {
       layout: {
-        background: { type: ColorType.Solid, color: "#0b0f19" },
-        textColor: "#94a3b8",
+        background: { type: ColorType.Solid, color: "#09090B" },
+        textColor: "#a1a1aa",
       },
       grid: {
-        vertLines: { color: "#1e293b" },
-        horzLines: { color: "#1e293b" },
+        vertLines: { color: "#18181B" },
+        horzLines: { color: "#18181B" },
       },
       width: container.clientWidth,
       height: getHeight(),
@@ -161,13 +161,13 @@ export default function TradingChart({
     ) {
       addLine(entryPrice, "#38bdf8", 2, 0, lockedSetup ? "LOCKED ENTRY" : "ENTRY");
       addLine(slPrice, "#ef4444", 2, 2, "SL");
-      addLine(tp1Price, "#10b981", 1, 2, "TP1 (BE)");
-      addLine(tp2Price, "#22c55e", 2, 0, "TP2");
+      addLine(tp1Price, "#10b981", 1, 2, "TP1 (1:1)");
+      addLine(tp2Price, "#22c55e", 2, 0, "TP2 (1:2)");
     }
 
     if (showOverlays && analysis) {
       if (tp3Price !== undefined) {
-        addLine(tp3Price, "#16a34a", 1, 2, "TP3 (1:4.5)");
+        addLine(tp3Price, "#16a34a", 1, 2, "TP3 (1:3)");
       }
       if (analysis.oteZone) {
         addLine(analysis.oteZone.high, "#6366f1", 1, 2, "OTE 0.618");
@@ -224,7 +224,7 @@ export default function TradingChart({
       </div>
       <div
         ref={containerRef}
-        className="w-full overflow-hidden rounded-lg border border-slate-800 bg-[#0b0f19]"
+        className="w-full overflow-hidden rounded-md border border-[#27272A] bg-[#09090B]"
       />
     </div>
   );
