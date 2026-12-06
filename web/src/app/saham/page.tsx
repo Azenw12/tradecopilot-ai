@@ -168,10 +168,10 @@ export default function IdxScreenerPage() {
   }, [selectedStock]);
 
   return (
-    <div className="min-h-screen bg-[#0F1218] text-[#E6EDF3]">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_50%_0%,#161D2B_0%,#0B0E14_70%)] text-[#E6EDF3]">
       <div className="mx-auto max-w-7xl space-y-3 p-3 pb-24 md:p-4">
         {/* Top Control Strip */}
-        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#2A2F3A] bg-[#161B22] px-3 py-2">
+        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-white/[0.07] border-t-white/[0.12] bg-[#12161F]/90 px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-md">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
               <Activity className="h-4 w-4 text-sky-400" />
@@ -250,7 +250,7 @@ export default function IdxScreenerPage() {
         </header>
 
         {/* Filter Strip */}
-        <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[#2A2F3A] bg-[#161B22] px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-white/[0.07] border-t-white/[0.12] bg-[#12161F]/90 px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-md">
           {(
             [
               ["ALL", "SEMUA"],
@@ -276,7 +276,7 @@ export default function IdxScreenerPage() {
         </div>
 
         {/* Full-Width Screener Watchlist */}
-        <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22]">
+        <div className="rounded-[4px] border border-white/[0.07] border-t-white/[0.12] bg-[#12161F]/90 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-md">
           {loading && stocks.length === 0 ? (
             <div className="py-16 text-center font-mono text-xs text-zinc-400">
               MEMUAT DATA MULTI-PILAR IDX...
@@ -522,29 +522,48 @@ export default function IdxScreenerPage() {
 
             {/* Valuation & Indicator Metrics */}
             <div className="mt-3 grid grid-cols-2 gap-2 font-mono tabular-nums text-xs md:grid-cols-4">
-              <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-2.5">
+              <div className="rounded-[4px] border border-white/[0.07] border-l-2 border-l-cyan-500 bg-[#12161F]/90 p-2.5 transition-all duration-150 hover:border-white/[0.15] hover:bg-[#171C28]">
                 <div className="text-[10px] text-zinc-400">VOL RATIO</div>
                 <div className="mt-0.5 font-bold text-[#E6EDF3]">
                   {selectedStock.volumeRatio}x
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-2.5">
+              <div className="rounded-[4px] border border-white/[0.07] bg-[#12161F]/90 p-2.5 transition-all duration-150 hover:border-white/[0.15] hover:bg-[#171C28]">
                 <div className="text-[10px] text-zinc-400">RSI (14)</div>
                 <div className="mt-0.5 font-bold text-[#E6EDF3]">
                   {selectedStock.rsi14}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-2.5">
+              <div className="rounded-[4px] border border-white/[0.07] border-l-2 border-l-emerald-500 bg-[#12161F]/90 p-2.5 transition-all duration-150 hover:border-white/[0.15] hover:bg-[#171C28]">
                 <div className="text-[10px] text-zinc-400">52W RANGE</div>
-                <div className="mt-0.5 font-bold text-sky-300">
-                  {week52PosPct !== null ? `${week52PosPct}%` : "N/A"}
+                <div className="mt-0.5 text-[11px] font-bold text-sky-300">
+                  Rp{(selectedStock.fundamental.week52Low ?? 0).toLocaleString("id-ID")} — Rp
+                  {(selectedStock.fundamental.week52High ?? 0).toLocaleString("id-ID")} •{" "}
+                  {week52PosPct ?? 0}%
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400"
+                    style={{ width: `${week52PosPct ?? 0}%` }}
+                  />
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-2.5">
-                <div className="text-[10px] text-zinc-400">PER / PBV</div>
+              <div className="rounded-[4px] border border-white/[0.07] bg-[#12161F]/90 p-2.5 transition-all duration-150 hover:border-white/[0.15] hover:bg-[#171C28]">
+                <div className="text-[10px] text-zinc-400">
+                  {selectedStock.fundamental.per !== null ||
+                  selectedStock.fundamental.pbv !== null
+                    ? "PER / PBV"
+                    : "AVG VOL 20D / VOLATILITAS"}
+                </div>
                 <div className="mt-0.5 font-bold text-[#E6EDF3]">
-                  {selectedStock.fundamental.per ?? "N/A"} /{" "}
-                  {selectedStock.fundamental.pbv ?? "N/A"}
+                  {selectedStock.fundamental.per !== null ||
+                  selectedStock.fundamental.pbv !== null
+                    ? `${selectedStock.fundamental.per ?? "-"} / ${
+                        selectedStock.fundamental.pbv ?? "-"
+                      }`
+                    : `${(selectedStock.avgVol20 / 1e6).toFixed(1)}M / ${
+                        selectedStock.dailyVolatilityPct
+                      }%`}
                 </div>
               </div>
             </div>

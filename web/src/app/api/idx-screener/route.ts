@@ -61,6 +61,8 @@ export interface IdxStockAnalysis {
   rsi14: number;
   emaAlignment: "BULLISH" | "BEARISH" | "MIXED";
   patterns: string[];
+  avgVol20: number;
+  dailyVolatilityPct: number;
   candles: IdxCandle[];
   fundamental: {
     per: number | null;
@@ -187,7 +189,7 @@ function detectPatterns(
 async function fetchYahooDaily(symbol: string) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
     symbol
-  )}?interval=1d&range=6mo`;
+  )}?interval=1d&range=1y`;
   const res = await fetch(url, {
     cache: "no-store",
     headers: { "User-Agent": "Mozilla/5.0" },
@@ -427,6 +429,22 @@ export async function GET(req: NextRequest) {
         const rsi14 = calcRsi(closes, 14);
         const patterns = detectPatterns(candles, ema20, ema50, volumeRatio);
 
+        // 52W Low / High from up to 252 daily candles
+        const candles252 = candles.slice(-252);
+        const computed52wLow = Math.round(Math.min(...candles252.map((c) => c.low)));
+        const computed52wHigh = Math.round(Math.max(...candles252.map((c) => c.high)));
+        if (fund.week52Low === null) fund.week52Low = computed52wLow;
+        if (fund.week52High === null) fund.week52High = computed52wHigh;
+
+        // 14-day daily volatility % (ATR / close)
+        const atrSlice = candles.slice(-14);
+        const avgRange =
+          atrSlice.length > 0
+            ? atrSlice.reduce((sum, c) => sum + (c.high - c.low), 0) / atrSlice.length
+            : 0;
+        const dailyVolatilityPct =
+          lastClose > 0 ? Math.round((avgRange / lastClose) * 1000) / 10 : 0;
+
         const recentLows = lows.slice(-20);
         const recentHighs = highs.slice(-20);
         const support = Math.min(...recentLows);
@@ -518,6 +536,8 @@ export async function GET(req: NextRequest) {
           rsi14,
           emaAlignment,
           patterns,
+          avgVol20: Math.round(avgVol20),
+          dailyVolatilityPct,
           candles,
           fundamental: {
             ...fund,

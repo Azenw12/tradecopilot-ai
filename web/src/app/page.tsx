@@ -650,10 +650,10 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0F1218] text-[#E6EDF3] lg:flex lg:h-screen lg:flex-col lg:overflow-hidden">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_50%_0%,#161D2B_0%,#0B0E14_70%)] text-[#E6EDF3] lg:flex lg:h-screen lg:flex-col lg:overflow-hidden">
       <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col bg-[#2A2F3A] lg:min-h-0">
         {/* Top Control Strip */}
-        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-[#2A2F3A] bg-[#161B22] px-3 py-1.5">
+        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#12161F]/90 px-3 py-1.5 backdrop-blur-md">
           <div className="flex flex-wrap items-center gap-3">
             <Activity className="h-4 w-4 text-sky-400" />
             <span className="text-xs font-extrabold tracking-widest text-white">
@@ -759,8 +759,8 @@ export default function DashboardPage() {
         </header>
 
         {/* Metrics Ribbon */}
-        <section className="grid grid-cols-1 gap-[1px] border-t border-[#2A2F3A] bg-[#2A2F3A] md:grid-cols-5">
-          <div className="bg-[#161B22] p-3">
+        <section className="grid grid-cols-1 gap-[1px] border-t border-white/[0.07] bg-[#2A2F3A] md:grid-cols-5">
+          <div className="border-l-2 border-l-cyan-500 bg-[#12161F]/90 p-3 backdrop-blur-md transition-all duration-150 hover:bg-[#171C28]">
             <div className="flex items-center justify-between">
               <p className="text-[10px] uppercase tracking-wider text-zinc-400">
                 Balance ({riskState.accountType})
@@ -785,7 +785,7 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="bg-[#161B22] p-3">
+          <div className="border-l-2 border-l-emerald-500 bg-[#12161F]/90 p-3 backdrop-blur-md transition-all duration-150 hover:bg-[#171C28]">
             <p className="text-[10px] uppercase tracking-wider text-zinc-400">Daily PnL</p>
             <p
               className={`mt-0.5 font-mono tabular-nums text-base font-bold ${
