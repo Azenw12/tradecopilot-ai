@@ -64,9 +64,14 @@ interface LocalRiskState {
   maxConsecutiveLosses: number;
   maxDailyLoss: number;
   defaultRiskPct: number;
+  lastResetDate: string;
   setupStatus: SetupStatus;
   lockedSetup: LockedSetup | null;
   tradeHistory: TradeRecord[];
+}
+
+function getWibDateStr(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 }
 
 const DEFAULT_RISK_STATE: LocalRiskState = {
@@ -82,6 +87,7 @@ const DEFAULT_RISK_STATE: LocalRiskState = {
   maxConsecutiveLosses: 2,
   maxDailyLoss: 0,
   defaultRiskPct: 1.0,
+  lastResetDate: "",
   setupStatus: "SCANNING",
   lockedSetup: null,
   tradeHistory: [],
@@ -138,18 +144,38 @@ export default function DashboardPage() {
   const [auditorLoading, setAuditorLoading] = useState(false);
   const [copiedSetup, setCopiedSetup] = useState(false);
 
-  // Load risk state from localStorage on mount
+  // Load risk state from localStorage on mount + auto-reset if WIB date changed
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
+        const todayWib = getWibDateStr();
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved);
-          setRiskState({
+          const merged: LocalRiskState = {
             ...DEFAULT_RISK_STATE,
             ...parsed,
             tradeHistory: Array.isArray(parsed.tradeHistory) ? parsed.tradeHistory : [],
-          });
+          };
+          if (merged.lastResetDate !== todayWib) {
+            const resetState: LocalRiskState = {
+              ...merged,
+              dailyPnl: 0,
+              tradesToday: 0,
+              lossesToday: 0,
+              consecutiveLosses: 0,
+              tradeHistory: [],
+              lastResetDate: todayWib,
+            };
+            setRiskState(resetState);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(resetState));
+          } else {
+            setRiskState(merged);
+          }
+        } else {
+          const initState = { ...DEFAULT_RISK_STATE, lastResetDate: todayWib };
+          setRiskState(initState);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(initState));
         }
       } catch {
         // ignore storage errors
@@ -211,12 +237,27 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const t = setTimeout(() => void fetchMarket(), 0);
-    const interval = setInterval(() => void fetchMarket(), 30000);
+    const interval = setInterval(() => {
+      void fetchMarket();
+      const todayWib = getWibDateStr();
+      updateRiskState((prev) => {
+        if (!prev.lastResetDate || prev.lastResetDate === todayWib) return prev;
+        return {
+          ...prev,
+          dailyPnl: 0,
+          tradesToday: 0,
+          lossesToday: 0,
+          consecutiveLosses: 0,
+          tradeHistory: [],
+          lastResetDate: todayWib,
+        };
+      });
+    }, 30000);
     return () => {
       clearTimeout(t);
       clearInterval(interval);
     };
-  }, [fetchMarket]);
+  }, [fetchMarket, updateRiskState]);
 
   const circuitBreaker = useMemo(() => {
     if (
@@ -472,6 +513,7 @@ export default function DashboardPage() {
       tradesToday: 0,
       lossesToday: 0,
       consecutiveLosses: 0,
+      lastResetDate: getWibDateStr(),
       setupStatus: "SCANNING",
       lockedSetup: null,
       tradeHistory: [],
