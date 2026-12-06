@@ -650,22 +650,27 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_50%_0%,#161D2B_0%,#0B0E14_70%)] text-[#E6EDF3] lg:flex lg:h-screen lg:flex-col lg:overflow-hidden">
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col bg-[#2A2F3A] lg:min-h-0">
+    <div className="relative min-h-screen overflow-x-hidden bg-[#05070A] text-zinc-100 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden">
+      {/* Ambient Glow Orbs */}
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <div className="absolute -left-40 -top-40 h-[500px] w-[500px] rounded-full bg-cyan-500/15 blur-[130px]" />
+        <div className="absolute -bottom-40 -right-40 h-[500px] w-[500px] rounded-full bg-emerald-500/10 blur-[130px]" />
+      </div>
+      <div className="relative z-10 mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-2 p-2 lg:min-h-0">
         {/* Top Control Strip */}
-        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#12161F]/90 px-3 py-1.5 backdrop-blur-md">
+        <header className="sticky top-0 z-30 flex min-h-[48px] flex-wrap items-center justify-between gap-2 rounded-lg border-b border-cyan-500/20 bg-[#0A0E17]/80 px-3 py-2 shadow-[0_4px_30px_rgba(0,0,0,0.6)] backdrop-blur-xl">
           <div className="flex flex-wrap items-center gap-3">
-            <Activity className="h-4 w-4 text-sky-400" />
+            <Activity className="h-4 w-4 text-cyan-400" />
             <span className="text-xs font-extrabold tracking-widest text-white">
               ZEN MARKET DESK
             </span>
-            <div className="flex items-center border border-[#2A2F3A] bg-[#1C2128] text-[11px] font-semibold">
-              <span className="bg-[#2A2F3A] px-2.5 py-1 text-white">
+            <div className="flex items-center rounded-lg border border-white/10 bg-[#0B0F17] p-0.5 text-[11px] font-semibold">
+              <span className="rounded-md bg-gradient-to-r from-cyan-500 to-blue-600 px-2.5 py-1 font-semibold text-white shadow-[0_0_20px_rgba(6,182,212,0.45)]">
                 XAUUSD / FOREX
               </span>
               <Link
                 href="/saham"
-                className="px-2.5 py-1 text-zinc-400 transition hover:text-white"
+                className="rounded-md px-2.5 py-1 text-zinc-400 transition hover:text-white"
               >
                 IDX SAHAM
               </Link>
@@ -762,8 +767,8 @@ export default function DashboardPage() {
         </header>
 
         {/* Metrics Ribbon */}
-        <section className="grid grid-cols-1 gap-[1px] border-t border-white/[0.07] bg-[#2A2F3A] md:grid-cols-5">
-          <div className="border-l-2 border-l-cyan-500 bg-[#12161F]/90 p-3 backdrop-blur-md transition-all duration-150 hover:bg-[#171C28]">
+        <section className="grid grid-cols-1 gap-2 md:grid-cols-5">
+          <div className="rounded-lg border border-white/10 border-l-2 border-l-cyan-500 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md">
             <div className="flex items-center justify-between">
               <p className="text-[10px] uppercase tracking-wider text-zinc-400">
                 Balance ({riskState.accountType})
@@ -771,28 +776,30 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setAdjOpen(true)}
-                  className="bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                  className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
                 >
                   + Adj / Cashback
                 </button>
                 <button
                   onClick={openSettingsModal}
-                  className="text-[10px] font-semibold text-sky-400 hover:underline"
+                  className="text-[10px] font-semibold text-cyan-400 hover:underline"
                 >
                   Edit
                 </button>
               </div>
             </div>
-            <p className="mt-0.5 bg-gradient-to-r from-white via-zinc-100 to-zinc-400 bg-clip-text font-mono tabular-nums text-base font-bold text-transparent">
+            <p className="mt-0.5 font-mono tabular-nums text-2xl font-bold tracking-tight text-white">
               {formatMoney(riskState.balance, riskState.currency)}
             </p>
           </div>
 
-          <div className="border-l-2 border-l-emerald-500 bg-[#12161F]/90 p-3 backdrop-blur-md transition-all duration-150 hover:bg-[#171C28]">
+          <div className="rounded-lg border border-white/10 border-l-2 border-l-emerald-500 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md">
             <p className="text-[10px] uppercase tracking-wider text-zinc-400">Daily PnL</p>
             <p
-              className={`mt-0.5 font-mono tabular-nums text-base font-bold ${
-                riskState.dailyPnl >= 0 ? "text-emerald-400" : "text-red-400"
+              className={`mt-0.5 font-mono tabular-nums text-2xl font-bold tracking-tight ${
+                riskState.dailyPnl >= 0
+                  ? "text-emerald-400 drop-shadow-[0_0_12px_rgba(16,185,129,0.35)]"
+                  : "text-rose-400"
               }`}
             >
               {riskState.dailyPnl >= 0 ? "+" : "-"}
@@ -800,17 +807,17 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="bg-[#161B22] p-3">
+          <div className="rounded-lg border border-white/10 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md">
             <p className="text-[10px] uppercase tracking-wider text-zinc-400">Trades Today</p>
-            <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-white">
+            <p className="mt-0.5 font-mono tabular-nums text-xl font-bold text-white">
               {riskState.tradesToday}{" "}
               <span className="text-xs font-normal text-zinc-400">
                 / {riskState.maxTradesPerDay}
               </span>
             </p>
-            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
               <div
-                className="h-full rounded-full bg-sky-400 transition-all"
+                className="h-full rounded-full bg-cyan-400 transition-all"
                 style={{
                   width: `${Math.min(100, (riskState.tradesToday / riskState.maxTradesPerDay) * 100)}%`,
                 }}
@@ -818,19 +825,19 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between bg-[#161B22] p-3">
+          <div className="flex items-center justify-between rounded-lg border border-white/10 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md">
             <div className="flex-1 pr-2">
               <p className="text-[10px] uppercase tracking-wider text-zinc-400">Consec SL</p>
               <p
-                className={`mt-0.5 font-mono tabular-nums text-base font-bold ${
+                className={`mt-0.5 font-mono tabular-nums text-xl font-bold ${
                   riskState.consecutiveLosses >= riskState.maxConsecutiveLosses
-                    ? "text-red-400"
+                    ? "text-rose-400"
                     : "text-amber-400"
                 }`}
               >
                 {riskState.consecutiveLosses} / {riskState.maxConsecutiveLosses}
               </p>
-              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                 <div
                   className="h-full rounded-full bg-rose-500 transition-all"
                   style={{
@@ -849,7 +856,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Quick Trade Logger */}
-          <div className="bg-[#161B22] p-3">
+          <div className="rounded-lg border border-white/10 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md">
             <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
               Log Trade ({riskState.currency})
             </p>
@@ -885,7 +892,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 gap-[1px] border-t border-[#2A2F3A] bg-[#2A2F3A] lg:grid-cols-12">
           {/* Left 8 cols */}
           <div className="space-y-[1px] bg-[#2A2F3A] lg:col-span-8">
-            <div className="min-h-[520px] bg-[#161B22] p-3">
+            <div className="min-h-[520px] rounded-lg border border-cyan-500/25 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 p-3 shadow-[0_0_40px_rgba(6,182,212,0.08)] backdrop-blur-md">
               <div className="mb-2 flex items-center justify-between text-xs text-zinc-400">
                 <span className="font-mono">
                   {symbol} • {timeframe} • {dataSource || "loading..."}

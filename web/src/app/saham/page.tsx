@@ -168,26 +168,33 @@ export default function IdxScreenerPage() {
   }, [selectedStock]);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_50%_0%,#161D2B_0%,#0B0E14_70%)] text-[#E6EDF3]">
-      <div className="mx-auto max-w-7xl space-y-3 p-3 pb-24 md:p-4">
+    <div className="relative min-h-screen overflow-x-hidden bg-[#05070A] text-zinc-100">
+      {/* Ambient Glow Orbs */}
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <div className="absolute -left-40 -top-40 h-[500px] w-[500px] rounded-full bg-cyan-500/15 blur-[130px]" />
+        <div className="absolute -bottom-40 -right-40 h-[500px] w-[500px] rounded-full bg-emerald-500/10 blur-[130px]" />
+      </div>
+      <div className="relative z-10 mx-auto max-w-7xl space-y-3 p-3 pb-24 md:p-4">
         {/* Top Control Strip */}
-        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-white/[0.07] border-t-white/[0.12] bg-[#12161F]/90 px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-md">
+        <header className="sticky top-0 z-30 flex min-h-[48px] flex-wrap items-center justify-between gap-2 rounded-lg border-b border-cyan-500/20 bg-[#0A0E17]/80 px-3 py-2 shadow-[0_4px_30px_rgba(0,0,0,0.6)] backdrop-blur-xl">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
-              <Activity className="h-4 w-4 text-sky-400" />
+              <Activity className="h-4 w-4 text-cyan-400" />
               <span className="text-xs font-extrabold tracking-widest text-white">
                 ZEN DESK
               </span>
             </div>
 
-            <div className="flex items-center rounded-[4px] border border-[#2A2F3A] bg-[#1C2128] text-[11px] font-semibold">
+            <div className="flex items-center rounded-lg border border-white/10 bg-[#0B0F17] p-0.5 text-[11px] font-semibold">
               <Link
                 href="/"
-                className="px-2.5 py-1 text-zinc-400 transition hover:text-white"
+                className="rounded-md px-2.5 py-1 text-zinc-400 transition hover:text-white"
               >
                 XAUUSD
               </Link>
-              <span className="bg-[#2A2F3A] px-2.5 py-1 text-white">IDX SAHAM</span>
+              <span className="rounded-md bg-gradient-to-r from-cyan-500 to-blue-600 px-2.5 py-1 font-semibold text-white shadow-[0_0_20px_rgba(6,182,212,0.45)]">
+                IDX SAHAM
+              </span>
             </div>
 
             <span
@@ -276,7 +283,7 @@ export default function IdxScreenerPage() {
         </div>
 
         {/* Full-Width Screener Watchlist */}
-        <div className="glow-card rounded-[4px] border border-white/[0.07] border-t-white/[0.12] bg-[#12161F]/90 backdrop-blur-md">
+        <div className="rounded-lg border border-white/10 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md">
           {loading && stocks.length === 0 ? (
             <div className="py-16 text-center font-mono text-xs text-zinc-400">
               MEMUAT DATA MULTI-PILAR IDX...
@@ -306,7 +313,7 @@ export default function IdxScreenerPage() {
                       <tr
                         key={s.ticker}
                         onClick={() => setSelectedStock(s)}
-                        className="cursor-pointer transition-all duration-150 hover:border-l-2 hover:border-l-cyan-400 hover:bg-gradient-to-r hover:from-cyan-500/[0.07] hover:to-transparent"
+                        className="cursor-pointer border-b border-white/5 transition-all hover:border-cyan-500/30 hover:bg-cyan-500/10"
                       >
                         <td className="px-4 py-3">
                           <div className="font-bold text-[#E6EDF3]">{s.code}</div>
@@ -450,7 +457,7 @@ export default function IdxScreenerPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-xl md:p-4">
           <div className="modal-pop flex h-full w-full max-w-5xl flex-col overflow-y-auto border-[#2A2F3A] bg-[#0F1218] md:h-auto md:max-h-[92vh] md:rounded-[4px] md:border">
             {/* Sticky Modal Header */}
-            <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0D1117]/90 px-4 py-3 backdrop-blur-xl">
+            <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0B0F17]/95 px-4 py-3 backdrop-blur-xl">
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => setSelectedStock(null)}
