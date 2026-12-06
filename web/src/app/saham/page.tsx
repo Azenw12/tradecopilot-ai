@@ -4,18 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
-  AlertTriangle,
-  BarChart3,
-  Calculator,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
-  Newspaper,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Trash2,
-  X,
 } from "lucide-react";
 import TradingChart from "@/components/TradingChart";
 import type { IdxStockAnalysis } from "@/app/api/idx-screener/route";
@@ -53,8 +45,7 @@ export default function IdxScreenerPage() {
   const [marketRegime, setMarketRegime] = useState<string>("MEMUAT...");
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<FilterType>("ALL");
-  const [selectedStock, setSelectedStock] = useState<IdxStockAnalysis | null>(null);
-  const [expandedNews, setExpandedNews] = useState<Record<string, boolean>>({});
+  const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
 
   // IDX Lot Calculator (1 Lot = 100 Lembar)
   const [capitalIdr, setCapitalIdr] = useState<string>("10000000");
@@ -116,7 +107,7 @@ export default function IdxScreenerPage() {
   const handleRemoveTicker = (ticker: string) => {
     const next = tickers.filter((t) => t !== ticker);
     setTickers(next);
-    if (selectedStock?.ticker === ticker) setSelectedStock(null);
+    if (selectedTicker === ticker) setSelectedTicker(null);
     try {
       localStorage.setItem(WATCHLIST_KEY, JSON.stringify(next));
     } catch {
@@ -136,6 +127,13 @@ export default function IdxScreenerPage() {
     });
   }, [stocks, filter]);
 
+  const activeStock = useMemo(() => {
+    if (filteredStocks.length === 0) return null;
+    return (
+      filteredStocks.find((s) => s.ticker === selectedTicker) || filteredStocks[0]
+    );
+  }, [filteredStocks, selectedTicker]);
+
   const calcMaxLot = (entry: number, stopLoss: number) => {
     const cap = Math.max(0, parseFloat(capitalIdr) || 0);
     const risk = Math.max(0.1, parseFloat(riskPct) || 1);
@@ -147,414 +145,351 @@ export default function IdxScreenerPage() {
 
   const isBerdarah = ihsgChangePct < -0.5;
 
+  const week52PosPct = useMemo(() => {
+    if (
+      !activeStock ||
+      activeStock.fundamental.week52Low === null ||
+      activeStock.fundamental.week52High === null
+    ) {
+      return null;
+    }
+    const low = activeStock.fundamental.week52Low;
+    const high = activeStock.fundamental.week52High;
+    if (high <= low) return null;
+    return Math.max(
+      0,
+      Math.min(100, Math.round(((activeStock.price - low) / (high - low)) * 100))
+    );
+  }, [activeStock]);
+
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100">
-      <div className="mx-auto max-w-[1440px] space-y-3 p-3 pb-24 md:p-4 md:pb-24">
-        {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#27272A] bg-[#111113] px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <Activity className="h-4 w-4 text-sky-400" />
-            <span className="text-sm font-extrabold tracking-wider text-white">
-              ZEN MARKET DESK
-            </span>
-            <span className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-400">
-              <span>●</span>
-              IDX SCREENER
-            </span>
-            <div className="flex items-center rounded-md border border-[#27272A] bg-[#09090B] p-0.5 text-[11px] font-semibold">
-              <Link
-                href="/"
-                className="rounded px-2 py-0.5 text-zinc-400 transition hover:text-white"
-              >
-                XAUUSD / FOREX
-              </Link>
-              <span className="rounded bg-[#18181B] px-2 py-0.5 text-white">
-                IDX SAHAM
+    <div className="min-h-screen bg-[#0B0B0D] text-zinc-100">
+      <div className="mx-auto max-w-[1600px] bg-zinc-800 pb-16">
+        {/* Top Control Strip */}
+        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0B0B0D] px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <Activity className="h-4 w-4 text-sky-400" />
+              <span className="text-xs font-extrabold tracking-widest text-white">
+                ZEN DESK
               </span>
             </div>
-          </div>
 
-          <button
-            onClick={() => void fetchScreener(tickers)}
-            disabled={loading}
-            className="flex items-center gap-1.5 rounded-md border border-[#27272A] bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-zinc-500 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh Screener
-          </button>
-        </header>
+            <div className="flex items-center border border-zinc-800 bg-[#09090B] text-[11px] font-semibold">
+              <Link
+                href="/"
+                className="px-2.5 py-1 text-zinc-400 transition hover:text-white"
+              >
+                XAUUSD
+              </Link>
+              <span className="bg-zinc-800 px-2.5 py-1 text-white">IDX SAHAM</span>
+            </div>
 
-        {/* IHSG Market Regime Banner */}
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-4 py-3 ${
-            isBerdarah
-              ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
-              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {isBerdarah ? (
-              <AlertTriangle className="h-4 w-4 text-rose-400" />
-            ) : (
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            )}
-            <span className="text-xs font-extrabold tracking-wide">
-              {isBerdarah
-                ? `${marketRegime} — FOKUS SAHAM RS POSITIF`
-                : marketRegime}
+            <span
+              className={`font-mono tabular-nums text-[11px] font-bold ${
+                isBerdarah ? "text-rose-400" : "text-emerald-400"
+              }`}
+            >
+              ● IHSG {ihsgChangePct >= 0 ? "+" : ""}
+              {ihsgChangePct.toFixed(2)}% ({marketRegime})
             </span>
           </div>
-          <span className="font-mono tabular-nums text-xs font-bold">
-            IHSG (^JKSE): {ihsgChangePct >= 0 ? "+" : ""}
-            {ihsgChangePct.toFixed(2)}%
-          </span>
-        </div>
 
-        {/* Selected Stock Interactive Chart & Thesis Drawer */}
-        {selectedStock && (
-          <div className="rounded-md border border-[#27272A] bg-[#111113] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] pb-2.5">
-              <div>
-                <h2 className="text-sm font-extrabold text-white">
-                  {selectedStock.code}.JK — Chart &amp; Tesis Investasi
-                </h2>
-                <p className="font-mono tabular-nums text-xs text-zinc-400">
-                  Harga: Rp{selectedStock.price.toLocaleString("id-ID")} | 52W:{" "}
-                  {selectedStock.fundamental.week52Low ?? "N/A"} -{" "}
-                  {selectedStock.fundamental.week52High ?? "N/A"}
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedStock(null)}
-                className="rounded-md border border-[#27272A] bg-[#18181B] p-1.5 text-zinc-400 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center border border-zinc-800 bg-[#09090B] px-2 py-0.5 text-[11px]">
+              <span className="mr-1.5 text-zinc-500">Modal</span>
+              <input
+                type="number"
+                value={capitalIdr}
+                onChange={(e) => setCapitalIdr(e.target.value)}
+                className="w-24 bg-transparent font-mono tabular-nums text-white focus:outline-none"
+              />
+              <span className="mx-1.5 text-zinc-700">|</span>
+              <span className="mr-1 text-zinc-500">Risk%</span>
+              <input
+                type="number"
+                step="0.25"
+                value={riskPct}
+                onChange={(e) => setRiskPct(e.target.value)}
+                className="w-10 bg-transparent font-mono tabular-nums text-white focus:outline-none"
+              />
             </div>
 
-            <TradingChart
-              candles={selectedStock.candles}
-              analysis={null}
-              lockedSetup={{
-                entry: selectedStock.levels.entry,
-                stopLoss: selectedStock.levels.stopLoss,
-                tp1: selectedStock.levels.tp1,
-                tp2: selectedStock.levels.tp2,
-                tp3: selectedStock.levels.tp2,
-              }}
-            />
-
-            {/* Thesis Panel */}
-            <div className="rounded-md border border-[#27272A] bg-[#09090B] p-3.5 space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                Kenapa Saham Ini Menarik?
-              </h3>
-              <div className="grid grid-cols-1 gap-2.5 text-xs md:grid-cols-3">
-                <div className="rounded-md border border-[#27272A] bg-[#111113] p-2.5">
-                  <p className="mb-1 text-[10px] font-bold uppercase text-zinc-400">
-                    Struktur Teknikal
-                  </p>
-                  <p className="text-zinc-200">{selectedStock.thesis.technical}</p>
-                </div>
-                <div className="rounded-md border border-[#27272A] bg-[#111113] p-2.5">
-                  <p className="mb-1 text-[10px] font-bold uppercase text-zinc-400">
-                    Sektor &amp; Katalis Berita
-                  </p>
-                  <p className="text-zinc-200">{selectedStock.thesis.sectorCatalyst}</p>
-                </div>
-                <div className="rounded-md border border-[#27272A] bg-[#111113] p-2.5">
-                  <p className="mb-1 text-[10px] font-bold uppercase text-zinc-400">
-                    Aliran Bandar &amp; Konglomerasi
-                  </p>
-                  <p className="text-zinc-200">{selectedStock.thesis.smartMoney}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Controls: Lot Calculator + Custom Ticker */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div className="rounded-md border border-[#27272A] bg-[#111113] p-3.5">
-            <h2 className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
-              <Calculator className="h-3.5 w-3.5 text-sky-400" />
-              Kalkulator Lot Saham IDX (1 Lot = 100 Lembar)
-            </h2>
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">
-                  Modal Akun (IDR)
-                </label>
-                <input
-                  type="number"
-                  value={capitalIdr}
-                  onChange={(e) => setCapitalIdr(e.target.value)}
-                  className="w-full rounded-md border border-[#27272A] bg-[#09090B] px-3 py-2 font-mono tabular-nums text-white focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">
-                  Risiko per Trade (%)
-                </label>
-                <input
-                  type="number"
-                  step="0.25"
-                  value={riskPct}
-                  onChange={(e) => setRiskPct(e.target.value)}
-                  className="w-full rounded-md border border-[#27272A] bg-[#09090B] px-3 py-2 font-mono tabular-nums text-white focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-md border border-[#27272A] bg-[#111113] p-3.5">
-            <h2 className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
-              <BarChart3 className="h-3.5 w-3.5 text-emerald-400" />
-              Watchlist &amp; Filter Cepat
-            </h2>
-            <div className="flex gap-2">
+            <div className="flex items-center border border-zinc-800 bg-[#09090B]">
               <input
                 type="text"
-                placeholder="Tambah kode saham (misal: TLKM)"
+                placeholder="+ Kode (TLKM)"
                 value={customTicker}
                 onChange={(e) => setCustomTicker(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleAddTicker();
                 }}
-                className="flex-1 rounded-md border border-[#27272A] bg-[#09090B] px-3 py-2 text-xs uppercase text-white placeholder:normal-case placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+                className="w-28 bg-transparent px-2 py-1 text-[11px] uppercase text-white placeholder:normal-case placeholder:text-zinc-500 focus:outline-none"
               />
               <button
                 onClick={handleAddTicker}
-                className="flex items-center gap-1 rounded-md bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                className="bg-sky-500 px-2 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Tambah
               </button>
             </div>
 
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {(
-                [
-                  ["ALL", "Semua"],
-                  ["ANTI_BERDARAH", "Anti-Berdarah (RS > 0)"],
-                  ["STRONG_BUY", "Strong Buy"],
-                  ["BUY_ON_WEAKNESS", "Buy on Weakness"],
-                  ["FUNDAMENTAL_SEHAT", "Fundamental Sehat"],
-                  ["VOLUME_SPIKE", "Volume Spike"],
-                ] as [FilterType, string][]
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setFilter(key)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                    filter === key
-                      ? "bg-sky-500 text-slate-950"
-                      : "bg-[#18181B] text-zinc-300 border border-[#27272A] hover:text-white"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <button
+              onClick={() => void fetchScreener(tickers)}
+              disabled={loading}
+              className="border border-zinc-800 bg-[#09090B] px-2 py-1 text-[11px] text-zinc-300 hover:text-white disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
           </div>
+        </header>
+
+        {/* Filter Strip */}
+        <div className="flex flex-wrap items-center gap-1 border-b border-zinc-800 bg-[#0B0B0D] px-3 py-1.5">
+          {(
+            [
+              ["ALL", "SEMUA"],
+              ["ANTI_BERDARAH", "ANTI-BERDARAH (RS > 0)"],
+              ["STRONG_BUY", "STRONG BUY"],
+              ["BUY_ON_WEAKNESS", "BUY ON WEAKNESS"],
+              ["FUNDAMENTAL_SEHAT", "FUNDAMENTAL SEHAT"],
+              ["VOLUME_SPIKE", "VOLUME SPIKE"],
+            ] as [FilterType, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setFilter(key)}
+              className={`px-2.5 py-1 text-[10px] font-bold tracking-wider transition ${
+                filter === key
+                  ? "bg-sky-500 text-slate-950"
+                  : "bg-[#111113] text-zinc-400 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {/* Stock Cards Grid */}
-        {loading && stocks.length === 0 ? (
-          <div className="rounded-md border border-[#27272A] bg-[#111113] py-12 text-center text-xs text-zinc-400">
-            Memuat data multi-pilar saham IDX...
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {filteredStocks.map((s) => {
-              const maxLot = calcMaxLot(s.levels.entry, s.levels.stopLoss);
-              const isNewsOpen = !!expandedNews[s.ticker];
-
-              return (
-                <div
-                  key={s.ticker}
-                  className="flex flex-col justify-between rounded-md border border-[#27272A] bg-[#111113] p-4 transition hover:border-zinc-500"
-                >
-                  <div
-                    onClick={() => setSelectedStock(s)}
-                    className="cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-base font-extrabold text-white">
-                            {s.code}
-                          </span>
-                          <span
-                            className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                              s.signal.startsWith("STRONG BUY")
-                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                                : s.signal.startsWith("BUY ON WEAKNESS")
-                                ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
-                                : s.signal.startsWith("SPECULATIVE")
-                                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                                : "bg-[#18181B] text-zinc-400"
+        {/* Split-Screen Master-Detail (1px Hairline Grid) */}
+        <div className="grid grid-cols-1 gap-[1px] bg-zinc-800 lg:grid-cols-12">
+          {/* Left Panel: Dense Data Table */}
+          <div className="overflow-x-auto bg-[#0B0B0D] lg:col-span-7">
+            {loading && stocks.length === 0 ? (
+              <div className="py-16 text-center font-mono text-xs text-zinc-500">
+                MEMUAT DATA MULTI-PILAR IDX...
+              </div>
+            ) : (
+              <table className="w-full text-left font-mono tabular-nums text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-800 bg-[#09090B] text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    <th className="px-3 py-2">Emiten</th>
+                    <th className="px-2 py-2 text-right">Harga &amp; %</th>
+                    <th className="px-2 py-2 text-right">RS</th>
+                    <th className="px-2 py-2 text-right">Vol</th>
+                    <th className="px-2 py-2">Pola</th>
+                    <th className="px-2 py-2">Entry / SL / TP1</th>
+                    <th className="px-2 py-2">Sinyal</th>
+                    <th className="px-2 py-2"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/80">
+                  {filteredStocks.map((s) => {
+                    const isSelected = activeStock?.ticker === s.ticker;
+                    return (
+                      <tr
+                        key={s.ticker}
+                        onClick={() => setSelectedTicker(s.ticker)}
+                        className={`cursor-pointer transition ${
+                          isSelected
+                            ? "bg-zinc-800/70"
+                            : "hover:bg-zinc-900/70"
+                        }`}
+                      >
+                        <td className="px-3 py-2">
+                          <div className="font-bold text-white">{s.code}</div>
+                          <div className="text-[10px] text-zinc-500">
+                            Score {s.convictionScore}
+                          </div>
+                        </td>
+                        <td className="px-2 py-2 text-right">
+                          <div className="font-semibold text-white">
+                            {s.price.toLocaleString("id-ID")}
+                          </div>
+                          <div
+                            className={`text-[10px] ${
+                              s.changePct >= 0 ? "text-emerald-400" : "text-rose-400"
                             }`}
                           >
-                            {s.signal}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 font-mono tabular-nums text-[11px] text-zinc-400">
-                          Score: <span className="font-bold text-white">{s.convictionScore}/100</span> •{" "}
-                          {s.fundamental.status}
-                        </p>
-                      </div>
-
-                      <div className="text-right font-mono tabular-nums">
-                        <p className="text-base font-bold text-white">
-                          Rp{s.price.toLocaleString("id-ID")}
-                        </p>
-                        <p
-                          className={`text-xs font-semibold ${
-                            s.changePct >= 0 ? "text-emerald-400" : "text-rose-400"
+                            {s.changePct >= 0 ? "+" : ""}
+                            {s.changePct.toFixed(2)}%
+                          </div>
+                        </td>
+                        <td
+                          className={`px-2 py-2 text-right text-[11px] font-semibold ${
+                            s.relativeStrength >= 0 ? "text-emerald-400" : "text-rose-400"
                           }`}
                         >
-                          {s.changePct >= 0 ? "+" : ""}
-                          {s.changePct.toFixed(2)}% (RS:{" "}
                           {s.relativeStrength >= 0 ? "+" : ""}
-                          {s.relativeStrength.toFixed(2)}%)
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Pattern Badges */}
-                    {s.patterns.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {s.patterns.map((p) => (
-                          <span
-                            key={p}
-                            className="rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300"
-                          >
-                            {p}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Metrics Strip */}
-                    <div className="mt-3 grid grid-cols-4 gap-1.5 rounded-md border border-[#27272A] bg-[#09090B] p-2 text-center font-mono tabular-nums text-[11px]">
-                      <div>
-                        <p className="text-[10px] text-zinc-500">Vol</p>
-                        <p
-                          className={`font-bold ${
-                            s.volumeRatio >= 1.5 ? "text-amber-300" : "text-zinc-200"
+                          {s.relativeStrength.toFixed(1)}%
+                        </td>
+                        <td
+                          className={`px-2 py-2 text-right text-[11px] ${
+                            s.volumeRatio >= 1.5 ? "font-bold text-amber-300" : "text-zinc-300"
                           }`}
                         >
                           {s.volumeRatio}x
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-zinc-500">PER</p>
-                        <p className="font-bold text-zinc-200">
-                          {s.fundamental.per ?? "N/A"}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-zinc-500">PBV</p>
-                        <p className="font-bold text-zinc-200">
-                          {s.fundamental.pbv ?? "N/A"}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-zinc-500">ROE</p>
-                        <p className="font-bold text-zinc-200">
-                          {s.fundamental.roe !== null ? `${s.fundamental.roe}%` : "N/A"}
-                        </p>
-                      </div>
-                    </div>
+                        </td>
+                        <td className="px-2 py-2 text-[10px] text-indigo-300">
+                          {s.patterns[0] || "-"}
+                        </td>
+                        <td className="px-2 py-2 text-[11px]">
+                          <span className="text-sky-300">{s.levels.entry}</span> /{" "}
+                          <span className="text-rose-400">{s.levels.stopLoss}</span> /{" "}
+                          <span className="text-emerald-400">{s.levels.tp1}</span>
+                        </td>
+                        <td className="px-2 py-2">
+                          <span
+                            className={`inline-block px-1.5 py-0.5 text-[10px] font-bold ${
+                              s.signal.startsWith("STRONG BUY")
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : s.signal.startsWith("BUY ON WEAKNESS")
+                                ? "bg-sky-500/20 text-sky-300"
+                                : s.signal.startsWith("SPECULATIVE")
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-zinc-800 text-zinc-400"
+                            }`}
+                          >
+                            {s.signal.split(" ")[0]}
+                          </span>
+                        </td>
+                        <td
+                          className="px-2 py-2 text-right"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveTicker(s.ticker);
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-zinc-600 hover:text-rose-400" />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
 
-                    {/* Entry / SL / TP1 / TP2 + Max Lot */}
-                    <div className="mt-2 grid grid-cols-5 gap-1.5 font-mono tabular-nums text-[11px]">
-                      <div className="rounded border border-[#27272A] bg-[#09090B] p-1.5 text-center">
-                        <p className="text-[9px] text-zinc-500">ENTRY</p>
-                        <p className="font-bold text-sky-300">{s.levels.entry}</p>
-                      </div>
-                      <div className="rounded border border-[#27272A] bg-[#09090B] p-1.5 text-center">
-                        <p className="text-[9px] text-zinc-500">SL</p>
-                        <p className="font-bold text-rose-400">{s.levels.stopLoss}</p>
-                      </div>
-                      <div className="rounded border border-[#27272A] bg-[#09090B] p-1.5 text-center">
-                        <p className="text-[9px] text-zinc-500">TP1</p>
-                        <p className="font-bold text-emerald-400">{s.levels.tp1}</p>
-                      </div>
-                      <div className="rounded border border-[#27272A] bg-[#09090B] p-1.5 text-center">
-                        <p className="text-[9px] text-zinc-500">TP2</p>
-                        <p className="font-bold text-emerald-300">{s.levels.tp2}</p>
-                      </div>
-                      <div className="rounded border border-[#27272A] bg-[#09090B] p-1.5 text-center">
-                        <p className="text-[9px] text-zinc-500">MAX LOT</p>
-                        <p className="font-bold text-amber-300">{maxLot}</p>
-                      </div>
+          {/* Right Panel: Always-Open Live Chart & Thesis */}
+          <div className="bg-[#0B0B0D] p-3 lg:col-span-5">
+            {activeStock ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+                  <div>
+                    <span className="text-sm font-extrabold text-white">
+                      {activeStock.code}.JK
+                    </span>
+                    <span className="ml-2 font-mono text-xs text-zinc-400">
+                      Max Lot: {calcMaxLot(activeStock.levels.entry, activeStock.levels.stopLoss)} lot
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-sky-300">
+                    {activeStock.signal}
+                  </span>
+                </div>
+
+                <TradingChart
+                  candles={activeStock.candles}
+                  analysis={null}
+                  lockedSetup={{
+                    entry: activeStock.levels.entry,
+                    stopLoss: activeStock.levels.stopLoss,
+                    tp1: activeStock.levels.tp1,
+                    tp2: activeStock.levels.tp2,
+                    tp3: activeStock.levels.tp2,
+                  }}
+                />
+
+                {/* Valuation & 52-Week Position */}
+                <div className="grid grid-cols-4 gap-[1px] border border-zinc-800 bg-zinc-800 font-mono tabular-nums text-[11px]">
+                  <div className="bg-[#09090B] p-2">
+                    <div className="text-[9px] text-zinc-500">PER</div>
+                    <div className="font-bold text-white">
+                      {activeStock.fundamental.per ?? "N/A"}
                     </div>
                   </div>
-
-                  {/* News Accordion & Remove */}
-                  <div className="mt-3 border-t border-[#27272A] pt-2.5">
-                    <div className="flex items-center justify-between">
-                      <button
-                        onClick={() =>
-                          setExpandedNews((prev) => ({
-                            ...prev,
-                            [s.ticker]: !prev[s.ticker],
-                          }))
-                        }
-                        className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300 hover:text-white"
-                      >
-                        <Newspaper className="h-3.5 w-3.5 text-sky-400" />
-                        Berita Terbaru ({s.news.length})
-                        {isNewsOpen ? (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-
-                      <button
-                        onClick={() => handleRemoveTicker(s.ticker)}
-                        title="Hapus dari watchlist"
-                        className="rounded p-1 text-zinc-500 hover:bg-[#18181B] hover:text-rose-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                  <div className="bg-[#09090B] p-2">
+                    <div className="text-[9px] text-zinc-500">PBV</div>
+                    <div className="font-bold text-white">
+                      {activeStock.fundamental.pbv ?? "N/A"}
                     </div>
-
-                    {isNewsOpen && (
-                      <div className="mt-2 space-y-1.5">
-                        {s.news.length === 0 ? (
-                          <p className="text-[11px] text-zinc-500">
-                            Tidak ada berita terbaru.
-                          </p>
-                        ) : (
-                          s.news.map((n, idx) => (
-                            <a
-                              key={idx}
-                              href={n.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-start justify-between gap-2 rounded-md border border-[#27272A] bg-[#09090B] p-2 text-[11px] text-zinc-300 hover:text-sky-300"
-                            >
-                              <span className="line-clamp-2">{n.title}</span>
-                              <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500" />
-                            </a>
-                          ))
-                        )}
-                      </div>
-                    )}
+                  </div>
+                  <div className="bg-[#09090B] p-2">
+                    <div className="text-[9px] text-zinc-500">M.CAP</div>
+                    <div className="font-bold text-white">
+                      {activeStock.fundamental.marketCap
+                        ? `${(activeStock.fundamental.marketCap / 1e12).toFixed(1)}T`
+                        : "N/A"}
+                    </div>
+                  </div>
+                  <div className="bg-[#09090B] p-2">
+                    <div className="text-[9px] text-zinc-500">52W POS</div>
+                    <div className="font-bold text-sky-300">
+                      {week52PosPct !== null ? `${week52PosPct}%` : "N/A"}
+                    </div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
 
-        {/* Footer Delay Note */}
-        <footer className="rounded-md border border-[#27272A] bg-[#111113] px-4 py-2.5 text-center text-[11px] text-zinc-400">
-          Catatan: Data saham IDX (`.JK`) dari Yahoo Finance memiliki delay ~10–15 menit saat jam bursa BEI. Klik kartu saham untuk membuka chart candlestick &amp; tesis lengkap.
+                {/* Thesis */}
+                <div className="space-y-2 border border-zinc-800 bg-[#09090B] p-3 text-xs">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-sky-400">
+                      Teknikal:{" "}
+                    </span>
+                    <span className="text-zinc-300">{activeStock.thesis.technical}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-emerald-400">
+                      Sektor &amp; Katalis:{" "}
+                    </span>
+                    <span className="text-zinc-300">{activeStock.thesis.sectorCatalyst}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-amber-400">
+                      Bandar &amp; Konglo:{" "}
+                    </span>
+                    <span className="text-zinc-300">{activeStock.thesis.smartMoney}</span>
+                  </div>
+                </div>
+
+                {/* Latest News */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    Berita Terbaru ({activeStock.news.length})
+                  </div>
+                  {activeStock.news.map((n, idx) => (
+                    <a
+                      key={idx}
+                      href={n.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-start justify-between gap-2 border border-zinc-800 bg-[#09090B] p-2 text-[11px] text-zinc-300 hover:text-sky-300"
+                    >
+                      <span className="line-clamp-1">{n.title}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0 text-zinc-500" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="py-16 text-center text-xs text-zinc-500">
+                Pilih emiten di tabel kiri untuk melihat chart &amp; tesis.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <footer className="border-t border-zinc-800 bg-[#0B0B0D] px-3 py-2 text-center text-[10px] text-zinc-500">
+          Data saham IDX (.JK) dari Yahoo Finance memiliki delay ~10–15 menit saat jam bursa BEI.
         </footer>
       </div>
     </div>
