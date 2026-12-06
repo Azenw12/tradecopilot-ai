@@ -119,27 +119,7 @@ async function fetchSpotGoldPrice(): Promise<{
 }> {
   const errs: string[] = [];
 
-  // Source 1: gold-api.com
-  try {
-    const res = await fetch("https://api.gold-api.com/price/XAU", {
-      cache: "no-store",
-      headers: { "User-Agent": "Mozilla/5.0" },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const price = Number(data?.price);
-      if (!Number.isNaN(price) && price > 1000) {
-        return { price, source: "gold_api_spot" };
-      }
-      errs.push("goldapi_invalid");
-    } else {
-      errs.push(`goldapi_${res.status}`);
-    }
-  } catch {
-    errs.push("goldapi_err");
-  }
-
-  // Source 2: goldprice.org
+  // Source 1: goldprice.org
   try {
     const res = await fetch("https://data-asg.goldprice.org/dbXRates/USD", {
       cache: "no-store",
@@ -159,10 +139,52 @@ async function fetchSpotGoldPrice(): Promise<{
     errs.push("goldprice_err");
   }
 
+  // Source 2: gold-api.com
+  try {
+    const res = await fetch("https://api.gold-api.com/price/XAU", {
+      cache: "no-store",
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const price = Number(data?.price);
+      if (!Number.isNaN(price) && price > 1000) {
+        return { price, source: "gold_api_spot" };
+      }
+      errs.push("goldapi_invalid");
+    } else {
+      errs.push(`goldapi_${res.status}`);
+    }
+  } catch {
+    errs.push("goldapi_err");
+  }
+
   return { price: null, error: errs.join(",") || "spot_err" };
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
+
+function computeEmaLast(values: number[], period: number): number {
+  if (values.length === 0) return 0;
+  const k = 2 / (period + 1);
+  let ema = values[0];
+  for (let i = 1; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+  }
+  return ema;
+}
+
+function computeHtfBias(h1Candles: Candle[]): "BULLISH" | "BEARISH" | "NEUTRAL" {
+  if (h1Candles.length < 30) return "NEUTRAL";
+  const closes = h1Candles.map((c) => c.close);
+  const lastClose = closes[closes.length - 1];
+  const ema20 = computeEmaLast(closes, 20);
+  const ema50 = computeEmaLast(closes, 50);
+  const ema200 = computeEmaLast(closes, Math.min(200, closes.length));
+  if (lastClose > ema200 && ema20 > ema50) return "BULLISH";
+  if (lastClose < ema200 && ema20 < ema50) return "BEARISH";
+  return "NEUTRAL";
+}
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -170,9 +192,15 @@ export async function GET(req: NextRequest) {
   const timeframe = (searchParams.get("timeframe") || "M15").toUpperCase();
 
   try {
+    const needsHtf = timeframe === "M5" || timeframe === "M15";
     let source = "twelvedata";
-    let candles = await fetchTwelveData(symbol, timeframe);
 
+    const [primaryCandles, h1Candles] = await Promise.all([
+      fetchTwelveData(symbol, timeframe),
+      needsHtf ? fetchYahooFinance(symbol, "H1").catch(() => []) : Promise.resolve([]),
+    ]);
+
+    let candles = primaryCandles;
     if (!candles || candles.length < 30) {
       source = "yahoo_finance";
       candles = await fetchYahooFinance(symbol, timeframe);
@@ -182,20 +210,25 @@ export async function GET(req: NextRequest) {
       const spot = await fetchSpotGoldPrice();
       if (spot.price !== null && spot.source) {
         const offset = spot.price - candles[candles.length - 1].close;
-        candles = candles.map((c) => ({
-          ...c,
-          open: round2(c.open + offset),
-          high: round2(c.high + offset),
-          low: round2(c.low + offset),
-          close: round2(c.close + offset),
-        }));
-        source = spot.source;
+        if (Math.abs(offset) <= 15) {
+          candles = candles.map((c) => ({
+            ...c,
+            open: round2(c.open + offset),
+            high: round2(c.high + offset),
+            low: round2(c.low + offset),
+            close: round2(c.close + offset),
+          }));
+          source = spot.source;
+        } else {
+          source = "yahoo_finance (weekend_hold)";
+        }
       } else {
         source = `${source} (${spot.error || "spot_err"})`;
       }
     }
 
-    const analysis = analyzeMarket(symbol, timeframe, candles);
+    const htfBias = needsHtf ? computeHtfBias(h1Candles) : undefined;
+    const analysis = analyzeMarket(symbol, timeframe, candles, htfBias);
 
     return NextResponse.json({
       ok: true,

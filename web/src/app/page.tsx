@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -560,6 +561,17 @@ export default function DashboardPage() {
             <span className="hidden text-xs text-slate-400 md:inline">
               • Local Storage
             </span>
+            <div className="flex items-center rounded-lg border border-slate-700 bg-[#090d16] p-0.5 text-[11px] font-semibold">
+              <span className="rounded-md bg-sky-500/20 px-2 py-0.5 text-sky-300">
+                XAUUSD / Forex
+              </span>
+              <Link
+                href="/saham"
+                className="rounded-md px-2 py-0.5 text-slate-400 transition hover:text-white"
+              >
+                IDX Saham
+              </Link>
+            </div>
             {analysis && (
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${

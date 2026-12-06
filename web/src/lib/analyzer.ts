@@ -44,7 +44,8 @@ export type KillzoneSession =
   | "LONDON KILLZONE"
   | "NY KILLZONE"
   | "ASIAN SESSION"
-  | "OFF-HOURS";
+  | "OFF-HOURS"
+  | "MARKET CLOSED (WEEKEND)";
 
 export interface ConfluenceChecklist {
   htfTrendAligned: boolean;
@@ -269,7 +270,12 @@ function detectOrderBlocks(candles: Candle[], atr: number): OrderBlock[] {
  * Off-Hours: Other hours
  */
 export function detectKillzoneSession(date: Date = new Date()): KillzoneSession {
-  const wibHour = (date.getUTCHours() + 7) % 24;
+  const utcDay = date.getUTCDay();
+  const utcHour = date.getUTCHours();
+  if (utcDay === 6 || (utcDay === 0 && utcHour < 22)) {
+    return "MARKET CLOSED (WEEKEND)";
+  }
+  const wibHour = (utcHour + 7) % 24;
   if (wibHour >= 14 && wibHour < 17) return "LONDON KILLZONE";
   if (wibHour >= 19 && wibHour <= 23) return "NY KILLZONE";
   if (wibHour >= 7 && wibHour < 14) return "ASIAN SESSION";
@@ -304,7 +310,8 @@ function calculateOteZone(
 export function analyzeMarket(
   symbol: string,
   timeframe: string,
-  candles: Candle[]
+  candles: Candle[],
+  htfBias?: "BULLISH" | "BEARISH" | "NEUTRAL"
 ): SmcAnalysis {
   const closes = candles.map((c) => c.close);
   const currentPrice = closes[closes.length - 1] ?? 0;
@@ -423,7 +430,14 @@ export function analyzeMarket(
   const oteZone = calculateOteZone(liquidityLevels, preferredDir);
 
   const checklist: ConfluenceChecklist = {
-    htfTrendAligned: isBullFavored ? bullEma : bearEma,
+    htfTrendAligned:
+      htfBias && htfBias !== "NEUTRAL"
+        ? isBullFavored
+          ? htfBias === "BULLISH" && bullEma
+          : htfBias === "BEARISH" && bearEma
+        : isBullFavored
+        ? bullEma
+        : bearEma,
     liquiditySwept: isBullFavored
       ? liquiditySweep?.type === "SSL_SWEEP"
       : liquiditySweep?.type === "BSL_SWEEP",
@@ -445,9 +459,13 @@ export function analyzeMarket(
     ? "BEARISH"
     : "RANGING";
 
-  // Strict Gate: require >= 4 of 6 confluences AND >= 70% confidence
+  // Strict Gate: require >= 4 of 6 confluences AND >= 70% confidence; force WAIT on weekend
   let bias: "BUY" | "SELL" | "WAIT" = "WAIT";
-  if (confluenceCount >= 4 && confidence >= 70) {
+  if (
+    session !== "MARKET CLOSED (WEEKEND)" &&
+    confluenceCount >= 4 &&
+    confidence >= 70
+  ) {
     bias = isBullFavored ? "BUY" : "SELL";
   }
 
