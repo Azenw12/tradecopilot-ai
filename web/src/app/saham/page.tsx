@@ -5,9 +5,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ExternalLink,
+  Landmark,
+  Newspaper,
   Plus,
   RefreshCw,
   Trash2,
+  TrendingUp,
 } from "lucide-react";
 import TradingChart from "@/components/TradingChart";
 import type { IdxStockAnalysis } from "@/app/api/idx-screener/route";
@@ -163,10 +166,10 @@ export default function IdxScreenerPage() {
   }, [activeStock]);
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] text-zinc-100">
-      <div className="mx-auto max-w-[1600px] bg-zinc-800 pb-16">
+    <div className="min-h-screen bg-[#0F1218] text-[#E6EDF3]">
+      <div className="mx-auto max-w-[1600px] bg-[#2A2F3A] pb-16">
         {/* Top Control Strip */}
-        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0B0B0D] px-3 py-1.5">
+        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-[#2A2F3A] bg-[#161B22] px-3 py-1.5">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
               <Activity className="h-4 w-4 text-sky-400" />
@@ -175,14 +178,14 @@ export default function IdxScreenerPage() {
               </span>
             </div>
 
-            <div className="flex items-center border border-zinc-800 bg-[#09090B] text-[11px] font-semibold">
+            <div className="flex items-center border border-[#2A2F3A] bg-[#1C2128] text-[11px] font-semibold">
               <Link
                 href="/"
                 className="px-2.5 py-1 text-zinc-400 transition hover:text-white"
               >
                 XAUUSD
               </Link>
-              <span className="bg-zinc-800 px-2.5 py-1 text-white">IDX SAHAM</span>
+              <span className="bg-[#2A2F3A] px-2.5 py-1 text-white">IDX SAHAM</span>
             </div>
 
             <span
@@ -196,7 +199,7 @@ export default function IdxScreenerPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center border border-zinc-800 bg-[#09090B] px-2 py-0.5 text-[11px]">
+            <div className="flex items-center border border-[#2A2F3A] bg-[#1C2128] px-2 py-0.5 text-[11px]">
               <span className="mr-1.5 text-zinc-500">Modal</span>
               <input
                 type="number"
@@ -215,7 +218,7 @@ export default function IdxScreenerPage() {
               />
             </div>
 
-            <div className="flex items-center border border-zinc-800 bg-[#09090B]">
+            <div className="flex items-center border border-[#2A2F3A] bg-[#1C2128]">
               <input
                 type="text"
                 placeholder="+ Kode (TLKM)"
@@ -237,7 +240,7 @@ export default function IdxScreenerPage() {
             <button
               onClick={() => void fetchScreener(tickers)}
               disabled={loading}
-              className="border border-zinc-800 bg-[#09090B] px-2 py-1 text-[11px] text-zinc-300 hover:text-white disabled:opacity-50"
+              className="border border-[#2A2F3A] bg-[#1C2128] px-2 py-1 text-[11px] text-zinc-300 hover:text-white disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             </button>
@@ -245,7 +248,7 @@ export default function IdxScreenerPage() {
         </header>
 
         {/* Filter Strip */}
-        <div className="flex flex-wrap items-center gap-1 border-b border-zinc-800 bg-[#0B0B0D] px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-1 border-b border-[#2A2F3A] bg-[#161B22] px-3 py-1.5">
           {(
             [
               ["ALL", "SEMUA"],
@@ -262,7 +265,7 @@ export default function IdxScreenerPage() {
               className={`px-2.5 py-1 text-[10px] font-bold tracking-wider transition ${
                 filter === key
                   ? "bg-sky-500 text-slate-950"
-                  : "bg-[#111113] text-zinc-400 hover:text-white"
+                  : "bg-[#161B22] text-zinc-400 hover:text-white"
               }`}
             >
               {label}
@@ -271,9 +274,9 @@ export default function IdxScreenerPage() {
         </div>
 
         {/* Split-Screen Master-Detail (1px Hairline Grid) */}
-        <div className="grid grid-cols-1 gap-[1px] bg-zinc-800 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-[1px] bg-[#2A2F3A] lg:grid-cols-12">
           {/* Left Panel: Dense Data Table */}
-          <div className="overflow-x-auto bg-[#0B0B0D] lg:col-span-7">
+          <div className="overflow-x-auto bg-[#161B22] lg:col-span-7">
             {loading && stocks.length === 0 ? (
               <div className="py-16 text-center font-mono text-xs text-zinc-500">
                 MEMUAT DATA MULTI-PILAR IDX...
@@ -281,15 +284,17 @@ export default function IdxScreenerPage() {
             ) : (
               <table className="w-full text-left font-mono tabular-nums text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-800 bg-[#09090B] text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                    <th className="px-3 py-2">Emiten</th>
-                    <th className="px-2 py-2 text-right">Harga &amp; %</th>
-                    <th className="px-2 py-2 text-right">RS</th>
-                    <th className="px-2 py-2 text-right">Vol</th>
-                    <th className="px-2 py-2">Pola</th>
-                    <th className="px-2 py-2">Entry / SL / TP1</th>
-                    <th className="px-2 py-2">Sinyal</th>
-                    <th className="px-2 py-2"></th>
+                  <tr className="border-b border-[#2A2F3A] bg-[#1C2128] text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    <th className="px-4 py-3">Emiten</th>
+                    <th className="px-4 py-3 text-right">Harga &amp; %</th>
+                    <th className="px-3 py-3 text-right">RS</th>
+                    <th className="px-3 py-3 text-right">Vol</th>
+                    <th className="px-3 py-3">Pola</th>
+                    <th className="px-3 py-3 text-right">Entry</th>
+                    <th className="px-3 py-3 text-right">SL</th>
+                    <th className="px-3 py-3 text-right">TP1</th>
+                    <th className="px-3 py-3">Sinyal</th>
+                    <th className="px-3 py-3"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/80">
@@ -301,18 +306,18 @@ export default function IdxScreenerPage() {
                         onClick={() => setSelectedTicker(s.ticker)}
                         className={`cursor-pointer transition ${
                           isSelected
-                            ? "bg-zinc-800/70"
+                            ? "bg-[#2A2F3A]/70"
                             : "hover:bg-zinc-900/70"
                         }`}
                       >
-                        <td className="px-3 py-2">
-                          <div className="font-bold text-white">{s.code}</div>
-                          <div className="text-[10px] text-zinc-500">
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-[#E6EDF3]">{s.code}</div>
+                          <div className="text-[10px] text-zinc-400">
                             Score {s.convictionScore}
                           </div>
                         </td>
-                        <td className="px-2 py-2 text-right">
-                          <div className="font-semibold text-white">
+                        <td className="px-4 py-3 text-right">
+                          <div className="font-semibold text-[#E6EDF3]">
                             {s.price.toLocaleString("id-ID")}
                           </div>
                           <div
@@ -325,7 +330,7 @@ export default function IdxScreenerPage() {
                           </div>
                         </td>
                         <td
-                          className={`px-2 py-2 text-right text-[11px] font-semibold ${
+                          className={`px-3 py-3 text-right text-[11px] font-semibold ${
                             s.relativeStrength >= 0 ? "text-emerald-400" : "text-rose-400"
                           }`}
                         >
@@ -333,21 +338,25 @@ export default function IdxScreenerPage() {
                           {s.relativeStrength.toFixed(1)}%
                         </td>
                         <td
-                          className={`px-2 py-2 text-right text-[11px] ${
-                            s.volumeRatio >= 1.5 ? "font-bold text-amber-300" : "text-zinc-300"
+                          className={`px-3 py-3 text-right text-[11px] ${
+                            s.volumeRatio >= 1.5 ? "font-bold text-amber-300" : "text-[#E6EDF3]"
                           }`}
                         >
                           {s.volumeRatio}x
                         </td>
-                        <td className="px-2 py-2 text-[10px] text-indigo-300">
+                        <td className="px-3 py-3 text-[10px] text-indigo-300">
                           {s.patterns[0] || "-"}
                         </td>
-                        <td className="px-2 py-2 text-[11px]">
-                          <span className="text-sky-300">{s.levels.entry}</span> /{" "}
-                          <span className="text-rose-400">{s.levels.stopLoss}</span> /{" "}
-                          <span className="text-emerald-400">{s.levels.tp1}</span>
+                        <td className="px-3 py-3 text-right text-[11px] font-semibold text-sky-300">
+                          {s.levels.entry}
                         </td>
-                        <td className="px-2 py-2">
+                        <td className="px-3 py-3 text-right text-[11px] font-semibold text-rose-400">
+                          {s.levels.stopLoss}
+                        </td>
+                        <td className="px-3 py-3 text-right text-[11px] font-semibold text-emerald-400">
+                          {s.levels.tp1}
+                        </td>
+                        <td className="px-3 py-3">
                           <span
                             className={`inline-block px-1.5 py-0.5 text-[10px] font-bold ${
                               s.signal.startsWith("STRONG BUY")
@@ -356,7 +365,7 @@ export default function IdxScreenerPage() {
                                 ? "bg-sky-500/20 text-sky-300"
                                 : s.signal.startsWith("SPECULATIVE")
                                 ? "bg-amber-500/20 text-amber-300"
-                                : "bg-zinc-800 text-zinc-400"
+                                : "bg-[#2A2F3A] text-zinc-400"
                             }`}
                           >
                             {s.signal.split(" ")[0]}
@@ -380,10 +389,10 @@ export default function IdxScreenerPage() {
           </div>
 
           {/* Right Panel: Always-Open Live Chart & Thesis */}
-          <div className="bg-[#0B0B0D] p-3 lg:col-span-5">
+          <div className="bg-[#161B22] p-3 lg:col-span-5">
             {activeStock ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+                <div className="flex items-center justify-between border-b border-[#2A2F3A] pb-2">
                   <div>
                     <span className="text-sm font-extrabold text-white">
                       {activeStock.code}.JK
@@ -400,6 +409,7 @@ export default function IdxScreenerPage() {
                 <TradingChart
                   candles={activeStock.candles}
                   analysis={null}
+                  entryLabel="AREA BELI"
                   lockedSetup={{
                     entry: activeStock.levels.entry,
                     stopLoss: activeStock.levels.stopLoss,
@@ -409,55 +419,63 @@ export default function IdxScreenerPage() {
                   }}
                 />
 
-                {/* Valuation & 52-Week Position */}
-                <div className="grid grid-cols-4 gap-[1px] border border-zinc-800 bg-zinc-800 font-mono tabular-nums text-[11px]">
-                  <div className="bg-[#09090B] p-2">
-                    <div className="text-[9px] text-zinc-500">PER</div>
-                    <div className="font-bold text-white">
-                      {activeStock.fundamental.per ?? "N/A"}
-                    </div>
-                  </div>
-                  <div className="bg-[#09090B] p-2">
-                    <div className="text-[9px] text-zinc-500">PBV</div>
-                    <div className="font-bold text-white">
-                      {activeStock.fundamental.pbv ?? "N/A"}
-                    </div>
-                  </div>
-                  <div className="bg-[#09090B] p-2">
-                    <div className="text-[9px] text-zinc-500">M.CAP</div>
-                    <div className="font-bold text-white">
-                      {activeStock.fundamental.marketCap
-                        ? `${(activeStock.fundamental.marketCap / 1e12).toFixed(1)}T`
-                        : "N/A"}
-                    </div>
-                  </div>
-                  <div className="bg-[#09090B] p-2">
-                    <div className="text-[9px] text-zinc-500">52W POS</div>
-                    <div className="font-bold text-sky-300">
+                {/* Metrik Valuasi & Teknikal */}
+                <div className="grid grid-cols-4 gap-2 font-mono tabular-nums text-[11px]">
+                  <div className="rounded-[4px] border border-[#2A2F3A] bg-[#1C2128] p-2.5">
+                    <div className="text-[9px] text-zinc-400">52W RANGE</div>
+                    <div className="mt-0.5 font-bold text-sky-300">
                       {week52PosPct !== null ? `${week52PosPct}%` : "N/A"}
+                    </div>
+                  </div>
+                  <div className="rounded-[4px] border border-[#2A2F3A] bg-[#1C2128] p-2.5">
+                    <div className="text-[9px] text-zinc-400">VOL RATIO</div>
+                    <div className="mt-0.5 font-bold text-[#E6EDF3]">
+                      {activeStock.volumeRatio}x
+                    </div>
+                  </div>
+                  <div className="rounded-[4px] border border-[#2A2F3A] bg-[#1C2128] p-2.5">
+                    <div className="text-[9px] text-zinc-400">RSI (14)</div>
+                    <div className="mt-0.5 font-bold text-[#E6EDF3]">
+                      {activeStock.rsi14}
+                    </div>
+                  </div>
+                  <div className="rounded-[4px] border border-[#2A2F3A] bg-[#1C2128] p-2.5">
+                    <div className="text-[9px] text-zinc-400">PER / PBV</div>
+                    <div className="mt-0.5 font-bold text-[#E6EDF3]">
+                      {activeStock.fundamental.per ?? "N/A"} /{" "}
+                      {activeStock.fundamental.pbv ?? "N/A"}
                     </div>
                   </div>
                 </div>
 
-                {/* Thesis */}
-                <div className="space-y-2 border border-zinc-800 bg-[#09090B] p-3 text-xs">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-sky-400">
-                      Teknikal:{" "}
-                    </span>
-                    <span className="text-zinc-300">{activeStock.thesis.technical}</span>
+                {/* Tesis Investasi */}
+                <div className="space-y-2.5 rounded-[4px] border border-[#2A2F3A] bg-[#1C2128] p-3 text-xs">
+                  <div className="flex items-start gap-2">
+                    <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-sky-400">
+                        Teknikal:{" "}
+                      </span>
+                      <span className="text-[#E6EDF3]">{activeStock.thesis.technical}</span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-emerald-400">
-                      Sektor &amp; Katalis:{" "}
-                    </span>
-                    <span className="text-zinc-300">{activeStock.thesis.sectorCatalyst}</span>
+                  <div className="flex items-start gap-2">
+                    <Newspaper className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-emerald-400">
+                        Katalis Berita:{" "}
+                      </span>
+                      <span className="text-[#E6EDF3]">{activeStock.thesis.sectorCatalyst}</span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-amber-400">
-                      Bandar &amp; Konglo:{" "}
-                    </span>
-                    <span className="text-zinc-300">{activeStock.thesis.smartMoney}</span>
+                  <div className="flex items-start gap-2">
+                    <Landmark className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-amber-400">
+                        Bandar &amp; Konglo:{" "}
+                      </span>
+                      <span className="text-[#E6EDF3]">{activeStock.thesis.smartMoney}</span>
+                    </div>
                   </div>
                 </div>
 
@@ -472,7 +490,7 @@ export default function IdxScreenerPage() {
                       href={n.link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-start justify-between gap-2 border border-zinc-800 bg-[#09090B] p-2 text-[11px] text-zinc-300 hover:text-sky-300"
+                      className="flex items-start justify-between gap-2 border border-[#2A2F3A] bg-[#1C2128] p-2 text-[11px] text-zinc-300 hover:text-sky-300"
                     >
                       <span className="line-clamp-1">{n.title}</span>
                       <ExternalLink className="h-3 w-3 shrink-0 text-zinc-500" />
@@ -488,7 +506,7 @@ export default function IdxScreenerPage() {
           </div>
         </div>
 
-        <footer className="border-t border-zinc-800 bg-[#0B0B0D] px-3 py-2 text-center text-[10px] text-zinc-500">
+        <footer className="border-t border-[#2A2F3A] bg-[#161B22] px-3 py-2 text-center text-[10px] text-zinc-500">
           Data saham IDX (.JK) dari Yahoo Finance memiliki delay ~10–15 menit saat jam bursa BEI.
         </footer>
       </div>

@@ -24,12 +24,14 @@ interface TradingChartProps {
   candles: Candle[];
   analysis: SmcAnalysis | null;
   lockedSetup?: ChartLockedLevels | null;
+  entryLabel?: string;
 }
 
 export default function TradingChart({
   candles,
   analysis,
   lockedSetup,
+  entryLabel,
 }: TradingChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -48,12 +50,12 @@ export default function TradingChart({
 
     const chart = createChart(container, {
       layout: {
-        background: { type: ColorType.Solid, color: "#09090B" },
-        textColor: "#a1a1aa",
+        background: { type: ColorType.Solid, color: "#161B22" },
+        textColor: "#8B949E",
       },
       grid: {
-        vertLines: { color: "#18181B" },
-        horzLines: { color: "#18181B" },
+        vertLines: { color: "#1C2128" },
+        horzLines: { color: "#1C2128" },
       },
       width: container.clientWidth,
       height: getHeight(),
@@ -159,7 +161,13 @@ export default function TradingChart({
       tp1Price !== undefined &&
       tp2Price !== undefined
     ) {
-      addLine(entryPrice, "#38bdf8", 2, 0, lockedSetup ? "LOCKED ENTRY" : "ENTRY");
+      addLine(
+        entryPrice,
+        "#38bdf8",
+        2,
+        0,
+        entryLabel ?? (lockedSetup ? "LOCKED ENTRY" : "ENTRY")
+      );
       addLine(slPrice, "#ef4444", 2, 2, "SL");
       addLine(tp1Price, "#10b981", 1, 2, "TP1 (1:1)");
       addLine(tp2Price, "#22c55e", 2, 0, "TP2 (1:2)");
@@ -203,7 +211,7 @@ export default function TradingChart({
         );
       }
     }
-  }, [analysis, lockedSetup, showOverlays]);
+  }, [analysis, lockedSetup, showOverlays, entryLabel]);
 
   return (
     <div className="space-y-2">
@@ -224,7 +232,7 @@ export default function TradingChart({
       </div>
       <div
         ref={containerRef}
-        className="w-full overflow-hidden rounded-md border border-[#27272A] bg-[#09090B]"
+        className="w-full overflow-hidden rounded-[4px] border border-[#2A2F3A] bg-[#161B22]"
       />
     </div>
   );

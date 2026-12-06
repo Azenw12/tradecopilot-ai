@@ -649,17 +649,17 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] text-zinc-100">
-      <div className="mx-auto max-w-[1600px] bg-zinc-800 pb-20">
+    <div className="min-h-screen bg-[#0F1218] text-[#E6EDF3]">
+      <div className="mx-auto max-w-[1600px] bg-[#2A2F3A] pb-20">
         {/* Top Control Strip */}
-        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0B0B0D] px-3 py-1.5">
+        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-[#2A2F3A] bg-[#161B22] px-3 py-1.5">
           <div className="flex flex-wrap items-center gap-3">
             <Activity className="h-4 w-4 text-sky-400" />
             <span className="text-xs font-extrabold tracking-widest text-white">
               ZEN MARKET DESK
             </span>
-            <div className="flex items-center border border-zinc-800 bg-[#09090B] text-[11px] font-semibold">
-              <span className="bg-zinc-800 px-2.5 py-1 text-white">
+            <div className="flex items-center border border-[#2A2F3A] bg-[#1C2128] text-[11px] font-semibold">
+              <span className="bg-[#2A2F3A] px-2.5 py-1 text-white">
                 XAUUSD / FOREX
               </span>
               <Link
@@ -684,7 +684,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center border border-zinc-800 bg-[#09090B]">
+            <div className="flex items-center border border-[#2A2F3A] bg-[#1C2128]">
               {SYMBOLS.map((s) => (
                 <button
                   key={s}
@@ -700,7 +700,7 @@ export default function DashboardPage() {
               ))}
             </div>
 
-            <div className="flex items-center border border-zinc-800 bg-[#09090B]">
+            <div className="flex items-center border border-[#2A2F3A] bg-[#1C2128]">
               {TIMEFRAMES.map((tf) => (
                 <button
                   key={tf}
@@ -720,14 +720,14 @@ export default function DashboardPage() {
               onClick={fetchMarket}
               disabled={loadingMarket}
               title="Refresh Market"
-              className="border border-zinc-800 bg-[#09090B] px-2 py-1 text-xs text-zinc-300 hover:text-white"
+              className="border border-[#2A2F3A] bg-[#1C2128] px-2 py-1 text-xs text-zinc-300 hover:text-white"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingMarket ? "animate-spin" : ""}`} />
             </button>
 
             <button
               onClick={openSettingsModal}
-              className="flex items-center gap-1.5 border border-zinc-800 bg-[#09090B] px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-200 hover:border-zinc-600"
+              className="flex items-center gap-1.5 border border-[#2A2F3A] bg-[#1C2128] px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-200 hover:border-zinc-600"
             >
               <Settings className="h-3 w-3 text-sky-400" />
               <span>
@@ -758,8 +758,8 @@ export default function DashboardPage() {
         </header>
 
         {/* Metrics Ribbon */}
-        <section className="grid grid-cols-1 gap-[1px] border-t border-zinc-800 bg-zinc-800 md:grid-cols-5">
-          <div className="bg-[#0B0B0D] p-3">
+        <section className="grid grid-cols-1 gap-[1px] border-t border-[#2A2F3A] bg-[#2A2F3A] md:grid-cols-5">
+          <div className="bg-[#161B22] p-3">
             <div className="flex items-center justify-between">
               <p className="text-[10px] uppercase tracking-wider text-zinc-400">
                 Balance ({riskState.accountType})
@@ -784,7 +784,7 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="bg-[#0B0B0D] p-3">
+          <div className="bg-[#161B22] p-3">
             <p className="text-[10px] uppercase tracking-wider text-zinc-400">Daily PnL</p>
             <p
               className={`mt-0.5 font-mono tabular-nums text-base font-bold ${
@@ -796,7 +796,7 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="bg-[#0B0B0D] p-3">
+          <div className="bg-[#161B22] p-3">
             <p className="text-[10px] uppercase tracking-wider text-zinc-400">Trades Today</p>
             <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-white">
               {riskState.tradesToday}{" "}
@@ -806,7 +806,7 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex items-center justify-between bg-[#0B0B0D] p-3">
+          <div className="flex items-center justify-between bg-[#161B22] p-3">
             <div>
               <p className="text-[10px] uppercase tracking-wider text-zinc-400">Consec SL</p>
               <p
@@ -821,7 +821,7 @@ export default function DashboardPage() {
             </div>
             <button
               onClick={resetDaily}
-              className="flex items-center gap-1 border border-zinc-800 bg-[#09090B] px-2 py-1 text-[10px] font-semibold text-zinc-300 hover:text-white"
+              className="flex items-center gap-1 border border-[#2A2F3A] bg-[#1C2128] px-2 py-1 text-[10px] font-semibold text-zinc-300 hover:text-white"
             >
               <RotateCcw className="h-3 w-3" />
               Reset
@@ -829,7 +829,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Quick Trade Logger */}
-          <div className="bg-[#0B0B0D] p-3">
+          <div className="bg-[#161B22] p-3">
             <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
               Log Trade ({riskState.currency})
             </p>
@@ -841,7 +841,7 @@ export default function DashboardPage() {
                 placeholder={`Nominal`}
                 value={tradeAmount}
                 onChange={(e) => setTradeAmount(e.target.value)}
-                className="w-full border border-zinc-800 bg-[#09090B] px-2 py-1 font-mono tabular-nums text-xs text-white focus:border-sky-500 focus:outline-none"
+                className="w-full border border-[#2A2F3A] bg-[#1C2128] px-2 py-1 font-mono tabular-nums text-xs text-white focus:border-sky-500 focus:outline-none"
               />
               <button
                 onClick={() => setWinModalOpen(true)}
@@ -862,10 +862,10 @@ export default function DashboardPage() {
         </section>
 
         {/* Main Split-Pane Workspace: 8 cols Left / 4 cols Right */}
-        <div className="grid grid-cols-1 gap-[1px] border-t border-zinc-800 bg-zinc-800 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-[1px] border-t border-[#2A2F3A] bg-[#2A2F3A] lg:grid-cols-12">
           {/* Left 8 cols */}
-          <div className="space-y-[1px] bg-zinc-800 lg:col-span-8">
-            <div className="min-h-[520px] bg-[#0B0B0D] p-3">
+          <div className="space-y-[1px] bg-[#2A2F3A] lg:col-span-8">
+            <div className="min-h-[520px] bg-[#161B22] p-3">
               <div className="mb-2 flex items-center justify-between text-xs text-zinc-400">
                 <span className="font-mono">
                   {symbol} • {timeframe} • {dataSource || "loading..."}
@@ -889,7 +889,7 @@ export default function DashboardPage() {
 
             {/* Auto-Lifecycle Notice */}
             {autoNotice && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-sky-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-sky-200">
                 <span className="text-xs font-semibold">{autoNotice}</span>
                 <button
                   onClick={() => setAutoNotice(null)}
@@ -903,7 +903,7 @@ export default function DashboardPage() {
             {/* TP1_HIT / PARTIAL_BE Warning Banner */}
             {(riskState.setupStatus === "TP1_HIT" ||
               riskState.setupStatus === "PARTIAL_BE") && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/60 bg-amber-500/15 px-4 py-3 text-amber-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-amber-500/60 bg-amber-500/15 px-4 py-3 text-amber-200">
                 <span className="text-xs font-extrabold tracking-wide">
                   {riskState.setupStatus === "TP1_HIT"
                     ? "TP1 (1:1) HIT — TP FULL / GESER SL KE BE"
@@ -911,7 +911,7 @@ export default function DashboardPage() {
                 </span>
                 <button
                   onClick={handleCloseBreakeven}
-                  className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                  className="rounded-[4px] bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
                 >
                   Tutup BE (0)
                 </button>
@@ -920,7 +920,7 @@ export default function DashboardPage() {
 
             {/* Active Trade Setup & Execution Plan */}
             {activeSetup && (
-              <div className="rounded-md border border-[#27272A] bg-[#111113] p-3.5">
+              <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-3.5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
@@ -930,7 +930,7 @@ export default function DashboardPage() {
                     <span
                       className={`rounded px-2 py-0.5 text-[10px] font-bold ${
                         riskState.setupStatus === "SCANNING"
-                          ? "bg-[#18181B] text-zinc-400 border border-[#27272A]"
+                          ? "bg-[#18181B] text-zinc-400 border border-[#2A2F3A]"
                           : riskState.setupStatus === "TP1_HIT" ||
                             riskState.setupStatus === "PARTIAL_BE"
                           ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
@@ -947,7 +947,7 @@ export default function DashboardPage() {
                     {riskState.setupStatus !== "SCANNING" && (
                       <button
                         onClick={handleUnlockSetup}
-                        className="rounded-md border border-[#27272A] bg-[#18181B] px-3 py-1.5 text-xs font-semibold text-zinc-300 transition hover:border-zinc-500 hover:text-white"
+                        className="rounded-[4px] border border-[#2A2F3A] bg-[#18181B] px-3 py-1.5 text-xs font-semibold text-zinc-300 transition hover:border-zinc-500 hover:text-white"
                       >
                         Cari Ulang Setup
                       </button>
@@ -982,7 +982,7 @@ export default function DashboardPage() {
                         setCopiedSetup(true);
                         setTimeout(() => setCopiedSetup(false), 2000);
                       }}
-                      className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-300"
+                      className="flex items-center gap-1.5 rounded-[4px] border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-300"
                     >
                       {copiedSetup ? (
                         <>
@@ -1001,7 +1001,7 @@ export default function DashboardPage() {
 
                 {/* Mobile Compact Grid */}
                 <div className="grid grid-cols-2 gap-2 md:hidden">
-                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                  <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Order Type</p>
                     <p className="mt-0.5 text-xs font-bold text-slate-100">
                       {activeSetup.bias === "BUY"
@@ -1011,31 +1011,31 @@ export default function DashboardPage() {
                         : "WAIT"}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                  <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Lot Size</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-sky-300">
                       {activeSetup.lotSize.toFixed(2)} lot
                     </p>
                   </div>
-                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                  <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Entry Price</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-white">
                       {activeSetup.entry.toFixed(2)}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                  <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Stop Loss</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-rose-400">
                       {activeSetup.stopLoss.toFixed(2)}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                  <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">TP1 (BE)</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-emerald-400">
                       {activeSetup.tp1.toFixed(2)}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                  <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">TP2 / TP3</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-emerald-300">
                       {activeSetup.tp2.toFixed(2)} / {activeSetup.tp3.toFixed(2)}
@@ -1047,7 +1047,7 @@ export default function DashboardPage() {
                 <div className="hidden overflow-x-auto md:block">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-800 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      <tr className="border-b border-[#2A2F3A] text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         <th className="py-2 pr-3">Order Type</th>
                         <th className="py-2 pr-3">Entry Price</th>
                         <th className="py-2 pr-3">Stop Loss (SL)</th>
@@ -1116,7 +1116,7 @@ export default function DashboardPage() {
             )}
 
             {/* Today's Trade History */}
-            <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+            <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-3.5">
               <div className="mb-2.5 flex items-center justify-between">
                 <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
                   <History className="h-3.5 w-3.5 text-sky-400" />
@@ -1128,13 +1128,13 @@ export default function DashboardPage() {
               </div>
 
               {riskState.tradeHistory.length === 0 ? (
-                <p className="rounded-lg bg-[#090d16] py-4 text-center text-xs text-slate-500">
+                <p className="rounded-[4px] bg-[#1C2128] py-4 text-center text-xs text-slate-500">
                   Belum ada trade tercatat hari ini. Gunakan &quot;Log Trade&quot; di atas.
                 </p>
               ) : (
-                <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-800 bg-[#090d16]">
+                <div className="max-h-48 overflow-y-auto rounded-[4px] border border-[#2A2F3A] bg-[#1C2128]">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
+                    <thead className="border-b border-[#2A2F3A] text-[11px] uppercase text-slate-400">
                       <tr>
                         <th className="px-3 py-2">Waktu</th>
                         <th className="px-3 py-2">Pair</th>
@@ -1178,7 +1178,7 @@ export default function DashboardPage() {
           {/* Right 4 cols */}
           <div className="space-y-3 lg:col-span-4">
             {/* SMC Signal & Confluence Panel */}
-            <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+            <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-3.5">
               <div className="mb-2.5 flex items-center justify-between">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
                   SMC Signal &amp; Confluence
@@ -1202,7 +1202,7 @@ export default function DashboardPage() {
 
               {analysis && smcMetrics ? (
                 <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#090d16] p-2.5 text-xs">
+                  <div className="grid grid-cols-2 gap-2 rounded-[4px] bg-[#1C2128] p-2.5 text-xs">
                     <div>
                       <span className="text-[11px] text-slate-400">Structure</span>
                       <p className="font-semibold text-white">
@@ -1235,7 +1235,7 @@ export default function DashboardPage() {
                   </div>
 
                   {/* Confluence Checklist */}
-                  <div className="space-y-1 rounded-lg border border-slate-800/80 bg-[#090d16] p-2.5 text-[11px]">
+                  <div className="space-y-1 rounded-[4px] border border-[#2A2F3A]/80 bg-[#1C2128] p-2.5 text-[11px]">
                     {[
                       { label: "HTF Trend Aligned", ok: analysis.checklist.htfTrendAligned },
                       { label: "Liquidity Swept", ok: analysis.checklist.liquiditySwept },
@@ -1250,7 +1250,7 @@ export default function DashboardPage() {
                         </span>
                       </div>
                     ))}
-                    <div className="mt-1 flex items-center justify-between border-t border-slate-800 pt-1">
+                    <div className="mt-1 flex items-center justify-between border-t border-[#2A2F3A] pt-1">
                       <span className="text-slate-400">Risk : Reward</span>
                       <span className="font-semibold text-emerald-400">
                         1:{smcMetrics.rr1} (BE) • 1:{smcMetrics.rr2} • 1:4.50
@@ -1265,7 +1265,7 @@ export default function DashboardPage() {
 
             {/* Lot Size Calculator */}
             <div
-              className={`rounded-xl border border-slate-800 bg-[#111827] p-3.5 ${
+              className={`rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-3.5 ${
                 circuitBreaker.isLocked ? "opacity-50" : ""
               }`}
             >
@@ -1286,7 +1286,7 @@ export default function DashboardPage() {
                 onChange={(e) => setRiskPct(parseFloat(e.target.value))}
                 className="mb-2.5 w-full accent-sky-500 disabled:cursor-not-allowed"
               />
-              <div className="flex items-center justify-between rounded-lg bg-[#090d16] px-3 py-2 text-xs">
+              <div className="flex items-center justify-between rounded-[4px] bg-[#1C2128] px-3 py-2 text-xs">
                 <span className="text-slate-400">
                   Risk:{" "}
                   <strong className="text-amber-400">
@@ -1309,7 +1309,7 @@ export default function DashboardPage() {
             </div>
 
             {/* AI Trade Auditor */}
-            <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+            <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-3.5">
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
                   <Bot className="h-3.5 w-3.5 text-sky-400" />
@@ -1332,18 +1332,18 @@ export default function DashboardPage() {
                   type="text"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-700 bg-[#090d16] px-2.5 py-1.5 text-xs text-white focus:border-sky-500 focus:outline-none"
+                  className="flex-1 rounded-[4px] border border-slate-700 bg-[#1C2128] px-2.5 py-1.5 text-xs text-white focus:border-sky-500 focus:outline-none"
                 />
                 <button
                   onClick={runAuditor}
                   disabled={auditorLoading}
-                  className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                  className="rounded-[4px] bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
                 >
                   {auditorLoading ? "..." : "Audit"}
                 </button>
               </div>
               {auditorReply && (
-                <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-[#090d16] p-2.5 font-sans text-[11px] leading-relaxed text-slate-300">
+                <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-[4px] border border-[#2A2F3A] bg-[#1C2128] p-2.5 font-sans text-[11px] leading-relaxed text-slate-300">
                   {auditorReply}
                 </pre>
               )}
@@ -1355,7 +1355,7 @@ export default function DashboardPage() {
       {/* Account Settings Modal */}
       {settingsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
+          <div className="w-full max-w-md rounded-[4px] border border-slate-700 bg-[#161B22] p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-sm font-bold text-white">Pengaturan Akun Trading</h3>
               <button
@@ -1375,7 +1375,7 @@ export default function DashboardPage() {
                   step="any"
                   value={draftBalance}
                   onChange={(e) => setDraftBalance(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-[4px] border border-slate-700 bg-[#1C2128] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                 />
               </div>
 
@@ -1385,7 +1385,7 @@ export default function DashboardPage() {
                   <select
                     value={draftCurrency}
                     onChange={(e) => setDraftCurrency(e.target.value as Currency)}
-                    className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                    className="w-full rounded-[4px] border border-slate-700 bg-[#1C2128] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                   >
                     <option value="USD">USD ($)</option>
                     <option value="IDR">IDR (Rp)</option>
@@ -1397,7 +1397,7 @@ export default function DashboardPage() {
                   <select
                     value={draftAccountType}
                     onChange={(e) => setDraftAccountType(e.target.value as AccountType)}
-                    className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                    className="w-full rounded-[4px] border border-slate-700 bg-[#1C2128] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                   >
                     <option value="Standard">Standard</option>
                     <option value="Cent">Cent</option>
@@ -1415,7 +1415,7 @@ export default function DashboardPage() {
                   step="any"
                   value={draftMaxDailyLoss}
                   onChange={(e) => setDraftMaxDailyLoss(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-[4px] border border-slate-700 bg-[#1C2128] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                 />
               </div>
 
@@ -1429,7 +1429,7 @@ export default function DashboardPage() {
                   step="1"
                   value={draftUsdToIdr}
                   onChange={(e) => setDraftUsdToIdr(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-[4px] border border-slate-700 bg-[#1C2128] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -1437,13 +1437,13 @@ export default function DashboardPage() {
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setSettingsOpen(false)}
-                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                className="rounded-[4px] border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
               >
                 Batal
               </button>
               <button
                 onClick={saveAccountSettings}
-                className="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                className="rounded-[4px] bg-sky-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
               >
                 Simpan
               </button>
@@ -1455,7 +1455,7 @@ export default function DashboardPage() {
       {/* Win Confirmation Popup (TP FULL vs PARTIAL TP) */}
       {winModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#161B22] p-5 shadow-2xl">
             <h3 className="text-sm font-bold text-white">Konfirmasi Profit Trade</h3>
             <p className="mt-1 text-xs text-slate-400">
               Nominal:{" "}
@@ -1466,19 +1466,19 @@ export default function DashboardPage() {
             <div className="mt-4 space-y-2.5">
               <button
                 onClick={() => recordWinChoice("TP_FULL")}
-                className="w-full rounded-xl bg-emerald-600 py-3.5 text-sm font-bold text-white transition hover:bg-emerald-500"
+                className="w-full rounded-[4px] bg-emerald-600 py-3.5 text-sm font-bold text-white transition hover:bg-emerald-500"
               >
                 TP FULL (Posisi Kelar)
               </button>
               <button
                 onClick={() => recordWinChoice("PARTIAL")}
-                className="w-full rounded-xl border border-amber-500/50 bg-amber-500/20 py-3.5 text-sm font-bold text-amber-300 transition hover:bg-amber-500/30"
+                className="w-full rounded-[4px] border border-amber-500/50 bg-amber-500/20 py-3.5 text-sm font-bold text-amber-300 transition hover:bg-amber-500/30"
               >
                 PARTIAL TP (Ambil Sikit / Running)
               </button>
               <button
                 onClick={() => setWinModalOpen(false)}
-                className="w-full rounded-xl border border-slate-700 py-2.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                className="w-full rounded-[4px] border border-slate-700 py-2.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
               >
                 Batal
               </button>
@@ -1490,7 +1490,7 @@ export default function DashboardPage() {
       {/* Balance Adjustment / Cashback Modal */}
       {adjOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#161B22] p-5 shadow-2xl">
             <h3 className="text-sm font-bold text-white">Adjustment / Cashback</h3>
             <p className="mt-1 text-xs text-slate-400">
               Hanya mengubah saldo tanpa memengaruhi Daily PnL, jumlah trade, atau win rate.
@@ -1503,7 +1503,7 @@ export default function DashboardPage() {
                   onChange={(e) =>
                     setAdjType(e.target.value as "Cashback" | "Deposit" | "Withdraw")
                   }
-                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-[4px] border border-slate-700 bg-[#1C2128] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                 >
                   <option value="Cashback">Cashback</option>
                   <option value="Deposit">Deposit</option>
@@ -1520,20 +1520,20 @@ export default function DashboardPage() {
                   placeholder="Contoh: 50000"
                   value={adjAmount}
                   onChange={(e) => setAdjAmount(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-[4px] border border-slate-700 bg-[#1C2128] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                 />
               </div>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setAdjOpen(false)}
-                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                className="rounded-[4px] border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
               >
                 Batal
               </button>
               <button
                 onClick={handleBalanceAdjustment}
-                className="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                className="rounded-[4px] bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
                 Simpan Adj
               </button>
