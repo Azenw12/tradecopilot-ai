@@ -649,17 +649,28 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100">
-      <div className="mx-auto max-w-[1440px] space-y-3 p-3 pb-24 md:p-4 md:pb-24">
-        {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#27272A] bg-[#111113] px-4 py-2.5">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[#0B0B0D] text-zinc-100">
+      <div className="mx-auto max-w-[1600px] bg-zinc-800 pb-20">
+        {/* Top Control Strip */}
+        <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0B0B0D] px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-3">
             <Activity className="h-4 w-4 text-sky-400" />
-            <span className="text-sm font-extrabold tracking-wider text-white">
+            <span className="text-xs font-extrabold tracking-widest text-white">
               ZEN MARKET DESK
             </span>
+            <div className="flex items-center border border-zinc-800 bg-[#09090B] text-[11px] font-semibold">
+              <span className="bg-zinc-800 px-2.5 py-1 text-white">
+                XAUUSD / FOREX
+              </span>
+              <Link
+                href="/saham"
+                className="px-2.5 py-1 text-zinc-400 transition hover:text-white"
+              >
+                IDX SAHAM
+              </Link>
+            </div>
             <span
-              className={`flex items-center gap-1.5 text-[11px] font-mono font-semibold ${
+              className={`flex items-center gap-1 font-mono text-[11px] font-semibold ${
                 analysis?.session === "MARKET CLOSED (WEEKEND)"
                   ? "text-amber-400"
                   : "text-emerald-400"
@@ -668,101 +679,77 @@ export default function DashboardPage() {
               <span>●</span>
               {analysis?.session === "MARKET CLOSED (WEEKEND)"
                 ? "MARKET CLOSED"
-                : "LIVE FEED"}
+                : analysis?.session || "LIVE FEED"}
             </span>
-            <div className="flex items-center rounded-md border border-[#27272A] bg-[#09090B] p-0.5 text-[11px] font-semibold">
-              <span className="rounded bg-[#18181B] px-2 py-0.5 text-white">
-                XAUUSD / FOREX
-              </span>
-              <Link
-                href="/saham"
-                className="rounded px-2 py-0.5 text-zinc-400 transition hover:text-white"
-              >
-                IDX SAHAM
-              </Link>
-            </div>
-            {analysis && (
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${
-                  analysis.session === "ASIAN SESSION" ||
-                  analysis.session === "OFF-HOURS"
-                    ? "bg-slate-800 text-slate-400"
-                    : "bg-indigo-500/20 text-indigo-300 border border-indigo-500/40"
-                }`}
-              >
-                {analysis.session}
-              </span>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {SYMBOLS.map((s) => (
-              <button
-                key={s}
-                onClick={() => setSymbol(s)}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                  symbol === s
-                    ? "bg-sky-500 text-slate-950"
-                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
-                }`}
-              >
-                {s}
-              </button>
-            ))}
+            <div className="flex items-center border border-zinc-800 bg-[#09090B]">
+              {SYMBOLS.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setSymbol(s)}
+                  className={`px-2 py-1 font-mono text-[11px] font-bold transition ${
+                    symbol === s
+                      ? "bg-sky-500 text-slate-950"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
 
-            <div className="mx-1 h-4 w-px bg-slate-700" />
-
-            {TIMEFRAMES.map((tf) => (
-              <button
-                key={tf}
-                onClick={() => setTimeframe(tf)}
-                className={`rounded-md px-2 py-1 text-xs font-semibold transition ${
-                  timeframe === tf
-                    ? "bg-emerald-500 text-slate-950"
-                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
-                }`}
-              >
-                {tf}
-              </button>
-            ))}
+            <div className="flex items-center border border-zinc-800 bg-[#09090B]">
+              {TIMEFRAMES.map((tf) => (
+                <button
+                  key={tf}
+                  onClick={() => setTimeframe(tf)}
+                  className={`px-2 py-1 font-mono text-[11px] font-bold transition ${
+                    timeframe === tf
+                      ? "bg-emerald-500 text-slate-950"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {tf}
+                </button>
+              ))}
+            </div>
 
             <button
               onClick={fetchMarket}
               disabled={loadingMarket}
               title="Refresh Market"
-              className="ml-1 flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              className="border border-zinc-800 bg-[#09090B] px-2 py-1 text-xs text-zinc-300 hover:text-white"
             >
-              <RefreshCw className={`h-3 w-3 ${loadingMarket ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingMarket ? "animate-spin" : ""}`} />
             </button>
-          </div>
 
-          <div className="flex items-center gap-2">
             <button
               onClick={openSettingsModal}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              className="flex items-center gap-1.5 border border-zinc-800 bg-[#09090B] px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-200 hover:border-zinc-600"
             >
-              <Settings className="h-3.5 w-3.5 text-sky-400" />
+              <Settings className="h-3 w-3 text-sky-400" />
               <span>
                 {riskState.currency} • {riskState.accountType}
               </span>
             </button>
 
-            {/* Status Badge */}
             <div
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+              className={`flex items-center gap-1 border px-2.5 py-1 font-mono text-[11px] font-bold ${
                 circuitBreaker.isLocked
-                  ? "animate-pulse bg-red-600 text-white"
-                  : "border border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                  ? "border-rose-500/60 bg-rose-600 text-white"
+                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
               }`}
             >
               {circuitBreaker.isLocked ? (
                 <>
-                  <AlertOctagon className="h-3.5 w-3.5" />
-                  LOCKED - STOP TRADING
+                  <AlertOctagon className="h-3 w-3" />
+                  LOCKED
                 </>
               ) : (
                 <>
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <ShieldCheck className="h-3 w-3" />
                   SAFE TO TRADE
                 </>
               )}
@@ -770,17 +757,17 @@ export default function DashboardPage() {
           </div>
         </header>
 
-        {/* Stats Strip (4 horizontal cards + Quick Trade Logger) */}
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <div className="rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
+        {/* Metrics Ribbon */}
+        <section className="grid grid-cols-1 gap-[1px] border-t border-zinc-800 bg-zinc-800 md:grid-cols-5">
+          <div className="bg-[#0B0B0D] p-3">
             <div className="flex items-center justify-between">
-              <p className="text-[11px] uppercase tracking-wider text-slate-400">
+              <p className="text-[10px] uppercase tracking-wider text-zinc-400">
                 Balance ({riskState.accountType})
               </p>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setAdjOpen(true)}
-                  className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                  className="bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
                 >
                   + Adj / Cashback
                 </button>
@@ -792,15 +779,15 @@ export default function DashboardPage() {
                 </button>
               </div>
             </div>
-            <p className="mt-0.5 text-lg font-bold text-white">
+            <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-white">
               {formatMoney(riskState.balance, riskState.currency)}
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
-            <p className="text-[11px] uppercase tracking-wider text-slate-400">Daily PnL</p>
+          <div className="bg-[#0B0B0D] p-3">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-400">Daily PnL</p>
             <p
-              className={`mt-0.5 text-lg font-bold ${
+              className={`mt-0.5 font-mono tabular-nums text-base font-bold ${
                 riskState.dailyPnl >= 0 ? "text-emerald-400" : "text-red-400"
               }`}
             >
@@ -809,21 +796,21 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
-            <p className="text-[11px] uppercase tracking-wider text-slate-400">Trades Today</p>
-            <p className="mt-0.5 text-lg font-bold text-white">
+          <div className="bg-[#0B0B0D] p-3">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-400">Trades Today</p>
+            <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-white">
               {riskState.tradesToday}{" "}
-              <span className="text-xs font-normal text-slate-400">
+              <span className="text-xs font-normal text-zinc-400">
                 / {riskState.maxTradesPerDay}
               </span>
             </p>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
+          <div className="flex items-center justify-between bg-[#0B0B0D] p-3">
             <div>
-              <p className="text-[11px] uppercase tracking-wider text-slate-400">Consecutive SL</p>
+              <p className="text-[10px] uppercase tracking-wider text-zinc-400">Consec SL</p>
               <p
-                className={`mt-0.5 text-lg font-bold ${
+                className={`mt-0.5 font-mono tabular-nums text-base font-bold ${
                   riskState.consecutiveLosses >= riskState.maxConsecutiveLosses
                     ? "text-red-400"
                     : "text-amber-400"
@@ -834,7 +821,7 @@ export default function DashboardPage() {
             </div>
             <button
               onClick={resetDaily}
-              className="flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-[10px] font-semibold text-slate-300 hover:bg-slate-700"
+              className="flex items-center gap-1 border border-zinc-800 bg-[#09090B] px-2 py-1 text-[10px] font-semibold text-zinc-300 hover:text-white"
             >
               <RotateCcw className="h-3 w-3" />
               Reset
@@ -842,48 +829,46 @@ export default function DashboardPage() {
           </div>
 
           {/* Quick Trade Logger */}
-          <div className="col-span-2 rounded-xl border border-slate-800 bg-[#111827] px-3.5 py-2.5 lg:col-span-1">
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+          <div className="bg-[#0B0B0D] p-3">
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
               Log Trade ({riskState.currency})
             </p>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-1">
               <input
                 type="number"
                 min="0"
                 step="any"
-                placeholder={`Nominal (${riskState.currency})`}
+                placeholder={`Nominal`}
                 value={tradeAmount}
                 onChange={(e) => setTradeAmount(e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-[#090d16] px-2.5 py-1 text-xs text-white focus:border-sky-500 focus:outline-none"
+                className="w-full border border-zinc-800 bg-[#09090B] px-2 py-1 font-mono tabular-nums text-xs text-white focus:border-sky-500 focus:outline-none"
               />
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  onClick={() => setWinModalOpen(true)}
-                  disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
-                  className="rounded-md bg-emerald-500/20 py-2 text-xs font-bold text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-40"
-                >
-                  Record Win
-                </button>
-                <button
-                  onClick={recordLossInstant}
-                  disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
-                  className="rounded-md bg-red-500/20 py-2 text-xs font-bold text-red-400 hover:bg-red-500/30 disabled:opacity-40"
-                >
-                  Record Loss
-                </button>
-              </div>
+              <button
+                onClick={() => setWinModalOpen(true)}
+                disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
+                className="bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-40"
+              >
+                Win
+              </button>
+              <button
+                onClick={recordLossInstant}
+                disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
+                className="bg-red-500/20 px-2.5 py-1 text-[11px] font-bold text-red-400 hover:bg-red-500/30 disabled:opacity-40"
+              >
+                Loss
+              </button>
             </div>
           </div>
         </section>
 
-        {/* Main Split Grid: 8 cols Left (Chart + Trade History) / 4 cols Right (SMC, Lot Calc, Auditor) */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        {/* Main Split-Pane Workspace: 8 cols Left / 4 cols Right */}
+        <div className="grid grid-cols-1 gap-[1px] border-t border-zinc-800 bg-zinc-800 lg:grid-cols-12">
           {/* Left 8 cols */}
-          <div className="space-y-3 lg:col-span-8">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-1 text-xs text-slate-400">
-                <span>
-                  {symbol} • {timeframe} • Source: {dataSource || "loading..."}
+          <div className="space-y-[1px] bg-zinc-800 lg:col-span-8">
+            <div className="min-h-[520px] bg-[#0B0B0D] p-3">
+              <div className="mb-2 flex items-center justify-between text-xs text-zinc-400">
+                <span className="font-mono">
+                  {symbol} • {timeframe} • {dataSource || "loading..."}
                 </span>
                 {analysis && (
                   <span>
