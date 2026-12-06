@@ -147,6 +147,7 @@ export default function DashboardPage() {
   const [auditorLoading, setAuditorLoading] = useState(false);
   const [copiedSetup, setCopiedSetup] = useState(false);
   const [autoNotice, setAutoNotice] = useState<string | null>(null);
+  const [bottomTab, setBottomTab] = useState<"PLAN" | "HISTORY" | "AUDITOR">("PLAN");
 
   // Load risk state from localStorage on mount + auto-reset if WIB date changed
   useEffect(() => {
@@ -649,8 +650,8 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0F1218] text-[#E6EDF3]">
-      <div className="mx-auto max-w-[1600px] bg-[#2A2F3A] pb-20">
+    <div className="min-h-screen bg-[#0F1218] text-[#E6EDF3] lg:flex lg:h-screen lg:flex-col lg:overflow-hidden">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col bg-[#2A2F3A] lg:min-h-0">
         {/* Top Control Strip */}
         <header className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-[#2A2F3A] bg-[#161B22] px-3 py-1.5">
           <div className="flex flex-wrap items-center gap-3">
