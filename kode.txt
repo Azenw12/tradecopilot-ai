@@ -1,0 +1,2035 @@
+﻿
+// === web/src/app/page.tsx ===
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  AlertOctagon,
+  Bot,
+  Calculator,
+  Check,
+  Copy,
+  History,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  ShieldCheck,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from "lucide-react";
+import TradingChart from "@/components/TradingChart";
+import { calculateLotSize, Candle, SmcAnalysis } from "@/lib/analyzer";
+
+const SYMBOLS = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "USDJPY"];
+const TIMEFRAMES = ["M5", "M15", "H1", "H4"];
+const STORAGE_KEY = "tradecopilot_risk_state_v2";
+const USD_TO_IDR = 16000;
+
+type Currency = "USD" | "IDR";
+type AccountType = "Standard" | "Cent";
+
+interface TradeRecord {
+  id: string;
+  time: string;
+  pair: string;
+  result: "WIN" | "LOSS";
+  pnl: number;
+}
+
+interface LocalRiskState {
+  balance: number;
+  currency: Currency;
+  accountType: AccountType;
+  dailyPnl: number;
+  tradesToday: number;
+  consecutiveLosses: number;
+  maxTradesPerDay: number;
+  maxConsecutiveLosses: number;
+  maxDailyLoss: number;
+  defaultRiskPct: number;
+  tradeHistory: TradeRecord[];
+}
+
+const DEFAULT_RISK_STATE: LocalRiskState = {
+  balance: 0,
+  currency: "USD",
+  accountType: "Standard",
+  dailyPnl: 0,
+  tradesToday: 0,
+  consecutiveLosses: 0,
+  maxTradesPerDay: 5,
+  maxConsecutiveLosses: 2,
+  maxDailyLoss: 0,
+  defaultRiskPct: 1.0,
+  tradeHistory: [],
+};
+
+function formatMoney(amount: number, currency: Currency): string {
+  if (currency === "IDR") {
+    return `Rp${Math.round(amount).toLocaleString("id-ID")}`;
+  }
+  return `$${amount.toFixed(2)}`;
+}
+
+function priceToPips(distance: number, symbol: string): number {
+  if (distance <= 0) return 0;
+  if (symbol.includes("JPY")) return Math.round((distance / 0.01) * 10) / 10;
+  if (symbol.includes("XAU") || symbol.includes("BTC")) {
+    return Math.round((distance / 0.1) * 10) / 10;
+  }
+  return Math.round((distance / 0.0001) * 10) / 10;
+}
+
+export default function DashboardPage() {
+  const [symbol, setSymbol] = useState("XAUUSD");
+  const [timeframe, setTimeframe] = useState("M15");
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [analysis, setAnalysis] = useState<SmcAnalysis | null>(null);
+  const [dataSource, setDataSource] = useState<string>("");
+  const [loadingMarket, setLoadingMarket] = useState(false);
+
+  const [riskState, setRiskState] = useState<LocalRiskState>(DEFAULT_RISK_STATE);
+  const [mt5Connected, setMt5Connected] = useState(false);
+  const [riskPct, setRiskPct] = useState(1.0);
+
+  // Account Settings Modal
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draftBalance, setDraftBalance] = useState("0");
+  const [draftCurrency, setDraftCurrency] = useState<Currency>("USD");
+  const [draftAccountType, setDraftAccountType] = useState<AccountType>("Standard");
+  const [draftMaxDailyLoss, setDraftMaxDailyLoss] = useState("0");
+
+  // Quick Trade Logger
+  const [tradeAmount, setTradeAmount] = useState("");
+
+  // AI Trade Auditor
+  const [question, setQuestion] = useState("Should I take this setup?");
+  const [auditorReply, setAuditorReply] = useState<string>("");
+  const [auditorVerdict, setAuditorVerdict] = useState<"GO" | "NO-GO" | null>(null);
+  const [auditorLoading, setAuditorLoading] = useState(false);
+  const [copiedSetup, setCopiedSetup] = useState(false);
+
+  // Load risk state from localStorage on mount
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setRiskState({
+            ...DEFAULT_RISK_STATE,
+            ...parsed,
+            tradeHistory: Array.isArray(parsed.tradeHistory) ? parsed.tradeHistory : [],
+          });
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const updateRiskState = useCallback((updater: (prev: LocalRiskState) => LocalRiskState) => {
+    setRiskState((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const openSettingsModal = () => {
+    setDraftBalance(String(riskState.balance));
+    setDraftCurrency(riskState.currency);
+    setDraftAccountType(riskState.accountType);
+    setDraftMaxDailyLoss(String(riskState.maxDailyLoss));
+    setSettingsOpen(true);
+  };
+
+  const saveAccountSettings = () => {
+    const parsedBalance = Math.max(0, parseFloat(draftBalance) || 0);
+    const parsedMaxLoss = Math.max(0, parseFloat(draftMaxDailyLoss) || 0);
+    updateRiskState((prev) => ({
+      ...prev,
+      balance: parsedBalance,
+      currency: draftCurrency,
+      accountType: draftAccountType,
+      maxDailyLoss: parsedMaxLoss,
+    }));
+    setSettingsOpen(false);
+  };
+
+  const fetchMarket = useCallback(async () => {
+    setLoadingMarket(true);
+    try {
+      const res = await fetch(`/api/market?symbol=${symbol}&timeframe=${timeframe}`);
+      const data = await res.json();
+      if (data.ok) {
+        setCandles(data.candles);
+        setAnalysis(data.analysis);
+        setDataSource(data.source);
+      }
+    } finally {
+      setLoadingMarket(false);
+    }
+  }, [symbol, timeframe]);
+
+  const pollMt5 = useCallback(async () => {
+    try {
+      const res = await fetch("/api/mt5-sync");
+      const data = await res.json();
+      if (data.ok && data.connected && data.snapshot) {
+        setMt5Connected(true);
+        updateRiskState((prev) => ({
+          ...prev,
+          balance: data.snapshot.balance,
+          dailyPnl: data.snapshot.daily_pnl,
+          tradesToday: data.snapshot.total_trades_today,
+          consecutiveLosses: data.snapshot.consecutive_losses,
+        }));
+      }
+    } catch {
+      // ignore transient polling errors
+    }
+  }, [updateRiskState]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void fetchMarket(), 0);
+    const interval = setInterval(() => void fetchMarket(), 30000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(interval);
+    };
+  }, [fetchMarket]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void pollMt5(), 0);
+    const interval = setInterval(() => void pollMt5(), 3000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(interval);
+    };
+  }, [pollMt5]);
+
+  const circuitBreaker = useMemo(() => {
+    if (
+      riskState.maxDailyLoss > 0 &&
+      riskState.dailyPnl <= -Math.abs(riskState.maxDailyLoss)
+    ) {
+      return {
+        isLocked: true,
+        reason: `Daily loss limit breached (${formatMoney(riskState.dailyPnl, riskState.currency)} <= -${formatMoney(riskState.maxDailyLoss, riskState.currency)})`,
+      };
+    }
+    if (riskState.consecutiveLosses >= riskState.maxConsecutiveLosses) {
+      return {
+        isLocked: true,
+        reason: `Consecutive SL limit breached (${riskState.consecutiveLosses}/${riskState.maxConsecutiveLosses})`,
+      };
+    }
+    if (riskState.tradesToday >= riskState.maxTradesPerDay) {
+      return {
+        isLocked: true,
+        reason: `Max daily trades reached (${riskState.tradesToday}/${riskState.maxTradesPerDay})`,
+      };
+    }
+    return { isLocked: false, reason: null };
+  }, [riskState]);
+
+  const slDistance = useMemo(() => {
+    if (!analysis) return 0;
+    return Math.abs(analysis.entryZone.mid - analysis.stopLoss);
+  }, [analysis]);
+
+  const smcMetrics = useMemo(() => {
+    if (!analysis) return null;
+    const slDist = Math.abs(analysis.entryZone.mid - analysis.stopLoss);
+    const tp1Dist = Math.abs(analysis.tp1 - analysis.entryZone.mid);
+    const tp2Dist = Math.abs(analysis.tp2 - analysis.entryZone.mid);
+    const slPips = priceToPips(slDist, symbol);
+    const tp1Pips = priceToPips(tp1Dist, symbol);
+    const tp2Pips = priceToPips(tp2Dist, symbol);
+    const rr1 = slDist > 0 ? (tp1Dist / slDist).toFixed(2) : "0.00";
+    const rr2 = slDist > 0 ? (tp2Dist / slDist).toFixed(2) : "0.00";
+    const emaAlignedBull =
+      analysis.ema20 > analysis.ema50 && analysis.ema50 > analysis.ema200;
+    const emaAlignedBear =
+      analysis.ema20 < analysis.ema50 && analysis.ema50 < analysis.ema200;
+    const emaAlignment = emaAlignedBull
+      ? "Bullish Stack (20 > 50 > 200)"
+      : emaAlignedBear
+      ? "Bearish Stack (20 < 50 < 200)"
+      : "Mixed / Consolidation";
+
+    return { slPips, tp1Pips, tp2Pips, rr1, rr2, emaAlignment };
+  }, [analysis, symbol]);
+
+  const positionCalc = useMemo(() => {
+    const balanceUsd =
+      riskState.currency === "IDR"
+        ? riskState.balance / USD_TO_IDR
+        : riskState.balance;
+    const baseCalc = calculateLotSize(balanceUsd, riskPct, slDistance, symbol);
+    const riskInCurrency =
+      riskState.currency === "IDR"
+        ? Math.round(riskState.balance * (riskPct / 100))
+        : Math.round(riskState.balance * (riskPct / 100) * 100) / 100;
+
+    // Exness Cent account: 1 Cent lot = 0.01 Standard lot
+    const lotSize =
+      riskState.balance <= 0
+        ? 0
+        : riskState.accountType === "Cent"
+        ? Math.max(0.01, Math.round(baseCalc.lotSize * 100 * 100) / 100)
+        : baseCalc.lotSize;
+
+    return { riskInCurrency, lotSize };
+  }, [riskState.balance, riskState.currency, riskState.accountType, riskPct, slDistance, symbol]);
+
+  const recordTrade = (result: "WIN" | "LOSS") => {
+    const rawVal = Math.abs(parseFloat(tradeAmount) || 0);
+    if (rawVal <= 0) return;
+
+    const signedPnl = result === "WIN" ? rawVal : -rawVal;
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+    updateRiskState((prev) => {
+      const nextBalance = Math.max(0, Math.round((prev.balance + signedPnl) * 100) / 100);
+      const nextDailyPnl = Math.round((prev.dailyPnl + signedPnl) * 100) / 100;
+      const nextTrades = prev.tradesToday + 1;
+      const nextConsec = result === "LOSS" ? prev.consecutiveLosses + 1 : 0;
+
+      const newRecord: TradeRecord = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: timeStr,
+        pair: symbol,
+        result,
+        pnl: signedPnl,
+      };
+
+      return {
+        ...prev,
+        balance: nextBalance,
+        dailyPnl: nextDailyPnl,
+        tradesToday: nextTrades,
+        consecutiveLosses: nextConsec,
+        tradeHistory: [newRecord, ...prev.tradeHistory],
+      };
+    });
+
+    setTradeAmount("");
+  };
+
+  const resetDaily = () => {
+    updateRiskState((prev) => ({
+      ...prev,
+      dailyPnl: 0,
+      tradesToday: 0,
+      consecutiveLosses: 0,
+      tradeHistory: [],
+    }));
+  };
+
+  const runAuditor = async () => {
+    setAuditorLoading(true);
+    try {
+      const res = await fetch("/api/auditor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question,
+          analysis,
+          risk: {
+            ...riskState,
+            defaultRiskPct: riskPct,
+            isLocked: circuitBreaker.isLocked,
+            lockReason: circuitBreaker.reason,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setAuditorVerdict(data.verdict);
+        setAuditorReply(data.reply);
+      }
+    } finally {
+      setAuditorLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#090d16] text-slate-100">
+      <div className="mx-auto max-w-[1440px] space-y-3 p-3 pb-24 md:p-4 md:pb-24">
+        {/* Top Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#111827] px-4 py-2.5">
+          <div className="flex items-center gap-3">
+            <Activity className="h-5 w-5 text-sky-400" />
+            <span className="text-base font-bold tracking-tight text-white">
+              TradeCopilot AI
+            </span>
+            <span className="hidden text-xs text-slate-400 md:inline">
+              • {mt5Connected ? "MT5 Local Live" : "Browser LocalStorage"}
+            </span>
+            {analysis && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${
+                  analysis.session === "ASIAN SESSION" ||
+                  analysis.session === "OFF-HOURS"
+                    ? "bg-slate-800 text-slate-400"
+                    : "bg-indigo-500/20 text-indigo-300 border border-indigo-500/40"
+                }`}
+              >
+                {analysis.session}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {SYMBOLS.map((s) => (
+              <button
+                key={s}
+                onClick={() => setSymbol(s)}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  symbol === s
+                    ? "bg-sky-500 text-slate-950"
+                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+
+            <div className="mx-1 h-4 w-px bg-slate-700" />
+
+            {TIMEFRAMES.map((tf) => (
+              <button
+                key={tf}
+                onClick={() => setTimeframe(tf)}
+                className={`rounded-md px-2 py-1 text-xs font-semibold transition ${
+                  timeframe === tf
+                    ? "bg-emerald-500 text-slate-950"
+                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                {tf}
+              </button>
+            ))}
+
+            <button
+              onClick={fetchMarket}
+              disabled={loadingMarket}
+              title="Refresh Market"
+              className="ml-1 flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              <RefreshCw className={`h-3 w-3 ${loadingMarket ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={openSettingsModal}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              <Settings className="h-3.5 w-3.5 text-sky-400" />
+              <span>
+                {riskState.currency} • {riskState.accountType}
+              </span>
+            </button>
+
+            {/* Status Badge */}
+            <div
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+                circuitBreaker.isLocked
+                  ? "animate-pulse bg-red-600 text-white"
+                  : "border border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+              }`}
+            >
+              {circuitBreaker.isLocked ? (
+                <>
+                  <AlertOctagon className="h-3.5 w-3.5" />
+                  LOCKED - STOP TRADING
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  SAFE TO TRADE
+                </>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Stats Strip (4 horizontal cards + Quick Trade Logger) */}
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] uppercase tracking-wider text-slate-400">
+                Balance ({riskState.accountType})
+              </p>
+              <button
+                onClick={openSettingsModal}
+                className="text-[10px] font-semibold text-sky-400 hover:underline"
+              >
+                Edit
+              </button>
+            </div>
+            <p className="mt-0.5 text-lg font-bold text-white">
+              {formatMoney(riskState.balance, riskState.currency)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
+            <p className="text-[11px] uppercase tracking-wider text-slate-400">Daily PnL</p>
+            <p
+              className={`mt-0.5 text-lg font-bold ${
+                riskState.dailyPnl >= 0 ? "text-emerald-400" : "text-red-400"
+              }`}
+            >
+              {riskState.dailyPnl >= 0 ? "+" : "-"}
+              {formatMoney(Math.abs(riskState.dailyPnl), riskState.currency)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
+            <p className="text-[11px] uppercase tracking-wider text-slate-400">Trades Today</p>
+            <p className="mt-0.5 text-lg font-bold text-white">
+              {riskState.tradesToday}{" "}
+              <span className="text-xs font-normal text-slate-400">
+                / {riskState.maxTradesPerDay}
+              </span>
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400">Consecutive SL</p>
+              <p
+                className={`mt-0.5 text-lg font-bold ${
+                  riskState.consecutiveLosses >= riskState.maxConsecutiveLosses
+                    ? "text-red-400"
+                    : "text-amber-400"
+                }`}
+              >
+                {riskState.consecutiveLosses} / {riskState.maxConsecutiveLosses}
+              </p>
+            </div>
+            <button
+              onClick={resetDaily}
+              className="flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-[10px] font-semibold text-slate-300 hover:bg-slate-700"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Reset
+            </button>
+          </div>
+
+          {/* Quick Trade Logger */}
+          <div className="col-span-2 rounded-xl border border-slate-800 bg-[#111827] px-3.5 py-2.5 lg:col-span-1">
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+              Log Trade ({riskState.currency})
+            </p>
+            <div className="flex flex-col gap-1.5">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                placeholder={`Nominal (${riskState.currency})`}
+                value={tradeAmount}
+                onChange={(e) => setTradeAmount(e.target.value)}
+                className="w-full rounded-md border border-slate-700 bg-[#090d16] px-2.5 py-1 text-xs text-white focus:border-sky-500 focus:outline-none"
+              />
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => recordTrade("WIN")}
+                  disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
+                  className="rounded-md bg-emerald-500/20 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-40"
+                >
+                  Record Win
+                </button>
+                <button
+                  onClick={() => recordTrade("LOSS")}
+                  disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
+                  className="rounded-md bg-red-500/20 py-1 text-[11px] font-bold text-red-400 hover:bg-red-500/30 disabled:opacity-40"
+                >
+                  Record Loss
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Main Split Grid: 8 cols Left (Chart + Trade History) / 4 cols Right (SMC, Lot Calc, Auditor) */}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+          {/* Left 8 cols */}
+          <div className="space-y-3 lg:col-span-8">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1 text-xs text-slate-400">
+                <span>
+                  {symbol} • {timeframe} • Source: {dataSource || "loading..."}
+                </span>
+                {analysis && (
+                  <span>
+                    ATR(14): {analysis.atr14.toFixed(2)} | EMA20: {analysis.ema20.toFixed(2)}
+                  </span>
+                )}
+              </div>
+              <TradingChart candles={candles} analysis={analysis} />
+            </div>
+
+            {/* Active Trade Setup & Execution Plan */}
+            {analysis && (
+              <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                    <Target className="h-3.5 w-3.5 text-emerald-400" />
+                    Active Trade Setup &amp; Execution Plan
+                  </h2>
+                  <button
+                    onClick={() => {
+                      const orderType =
+                        analysis.bias === "BUY"
+                          ? "BUY LIMIT"
+                          : analysis.bias === "SELL"
+                          ? "SELL LIMIT"
+                          : "WAIT";
+                      const slDist = Math.abs(
+                        analysis.entryZone.mid - analysis.stopLoss
+                      );
+                      const pips = symbol.includes("JPY")
+                        ? (slDist * 100).toFixed(1)
+                        : symbol.includes("XAU")
+                        ? (slDist * 10).toFixed(1)
+                        : (slDist * 10000).toFixed(1);
+                      const text = [
+                        `${symbol} (${timeframe}) | ${orderType}`,
+                        `Entry: ${analysis.entryZone.mid.toFixed(2)}`,
+                        `SL: ${analysis.stopLoss.toFixed(2)} (${pips} pips)`,
+                        `TP1 (1:1.5 BE): ${analysis.tp1.toFixed(2)}`,
+                        `TP2 (1:3.0): ${analysis.tp2.toFixed(2)}`,
+                        `TP3 (1:4.5): ${analysis.tp3.toFixed(2)}`,
+                        `Lot: ${positionCalc.lotSize.toFixed(2)}`,
+                      ].join("\n");
+                      navigator.clipboard?.writeText(text);
+                      setCopiedSetup(true);
+                      setTimeout(() => setCopiedSetup(false), 2000);
+                    }}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-300"
+                  >
+                    {copiedSetup ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Setup
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        <th className="py-2 pr-3">Order Type</th>
+                        <th className="py-2 pr-3">Entry Price</th>
+                        <th className="py-2 pr-3">Stop Loss (SL)</th>
+                        <th className="py-2 pr-3">TP1 (Move SL to BE)</th>
+                        <th className="py-2 pr-3">TP2 (Main Target)</th>
+                        <th className="py-2 pr-3">TP3 (Runner)</th>
+                        <th className="py-2">Recommended Lot</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60 font-mono">
+                      <tr>
+                        <td className="py-2.5 pr-3">
+                          <span
+                            className={`inline-flex rounded px-2 py-0.5 text-[11px] font-bold ${
+                              analysis.bias === "BUY"
+                                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
+                                : analysis.bias === "SELL"
+                                ? "bg-rose-500/20 text-rose-400 border border-rose-500/40"
+                                : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                            }`}
+                          >
+                            {analysis.bias === "BUY"
+                              ? "BUY LIMIT"
+                              : analysis.bias === "SELL"
+                              ? "SELL LIMIT"
+                              : "WAIT"}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-slate-100">
+                          {analysis.entryZone.mid.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 pr-3 text-rose-400">
+                          {analysis.stopLoss.toFixed(2)}{" "}
+                          <span className="text-[10px] text-slate-400">
+                            (
+                            {(() => {
+                              const d = Math.abs(
+                                analysis.entryZone.mid - analysis.stopLoss
+                              );
+                              return symbol.includes("JPY")
+                                ? (d * 100).toFixed(1)
+                                : symbol.includes("XAU")
+                                ? (d * 10).toFixed(1)
+                                : (d * 10000).toFixed(1);
+                            })()}{" "}
+                            pips)
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-3 text-emerald-400">
+                          {analysis.tp1.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 pr-3 text-emerald-400">
+                          {analysis.tp2.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 pr-3 text-emerald-300">
+                          {analysis.tp3.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 font-bold text-sky-300">
+                          {positionCalc.lotSize.toFixed(2)} lot
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Today's Trade History */}
+            <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                  <History className="h-3.5 w-3.5 text-sky-400" />
+                  Today&apos;s Trade History
+                </h2>
+                <span className="text-[11px] text-slate-400">
+                  {riskState.tradeHistory.length} trade(s) logged
+                </span>
+              </div>
+
+              {riskState.tradeHistory.length === 0 ? (
+                <p className="rounded-lg bg-[#090d16] py-4 text-center text-xs text-slate-500">
+                  Belum ada trade tercatat hari ini. Gunakan &quot;Log Trade&quot; di atas.
+                </p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-800 bg-[#090d16]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
+                      <tr>
+                        <th className="px-3 py-2">Waktu</th>
+                        <th className="px-3 py-2">Pair</th>
+                        <th className="px-3 py-2">Hasil</th>
+                        <th className="px-3 py-2 text-right">PnL</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {riskState.tradeHistory.map((t) => (
+                        <tr key={t.id} className="hover:bg-slate-800/30">
+                          <td className="px-3 py-2 text-slate-400">{t.time}</td>
+                          <td className="px-3 py-2 font-semibold text-white">{t.pair}</td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                t.result === "WIN"
+                                  ? "bg-emerald-500/20 text-emerald-400"
+                                  : "bg-red-500/20 text-red-400"
+                              }`}
+                            >
+                              {t.result}
+                            </span>
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-bold ${
+                              t.pnl >= 0 ? "text-emerald-400" : "text-red-400"
+                            }`}
+                          >
+                            {t.pnl >= 0 ? "+" : "-"}
+                            {formatMoney(Math.abs(t.pnl), riskState.currency)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right 4 cols */}
+          <div className="space-y-3 lg:col-span-4">
+            {/* SMC Signal & Confluence Panel */}
+            <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  SMC Signal &amp; Confluence
+                </h2>
+                {analysis && (
+                  <span
+                    className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
+                      analysis.bias === "BUY"
+                        ? "bg-emerald-500/20 text-emerald-400"
+                        : analysis.bias === "SELL"
+                        ? "bg-red-500/20 text-red-400"
+                        : "bg-amber-500/20 text-amber-400"
+                    }`}
+                  >
+                    {analysis.bias === "BUY" && <TrendingUp className="h-3 w-3" />}
+                    {analysis.bias === "SELL" && <TrendingDown className="h-3 w-3" />}
+                    {analysis.bias === "WAIT" ? "WAIT / NO SETUP" : analysis.bias} ({analysis.confidence}%)
+                  </span>
+                )}
+              </div>
+
+              {analysis && smcMetrics ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#090d16] p-2.5 text-xs">
+                    <div>
+                      <span className="text-[11px] text-slate-400">Structure</span>
+                      <p className="font-semibold text-white">
+                        {analysis.trend} ({analysis.structureEvent})
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-400">Entry</span>
+                      <p className="font-semibold text-sky-400">
+                        {analysis.entryZone.mid.toFixed(2)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-400">
+                        Stop Loss ({smcMetrics.slPips} pips)
+                      </span>
+                      <p className="font-semibold text-red-400">
+                        {analysis.stopLoss.toFixed(2)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-400">
+                        TP1 (BE) / TP2 / TP3
+                      </span>
+                      <p className="font-semibold text-emerald-400">
+                        {analysis.tp1.toFixed(2)} / {analysis.tp2.toFixed(2)} /{" "}
+                        {analysis.tp3.toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Confluence Checklist */}
+                  <div className="space-y-1 rounded-lg border border-slate-800/80 bg-[#090d16] p-2.5 text-[11px]">
+                    {[
+                      { label: "HTF Trend Aligned", ok: analysis.checklist.htfTrendAligned },
+                      { label: "Liquidity Swept", ok: analysis.checklist.liquiditySwept },
+                      { label: "FVG + OB Confluence", ok: analysis.checklist.fvgObConfluence },
+                      { label: `ADX Trend Strength > 20 (${analysis.adx14.toFixed(1)})`, ok: analysis.checklist.adxTrendStrength },
+                      { label: `Active Killzone (${analysis.session})`, ok: analysis.checklist.activeKillzone },
+                    ].map((item) => (
+                      <div key={item.label} className="flex items-center justify-between">
+                        <span className="text-slate-300">{item.label}</span>
+                        <span className={`font-bold ${item.ok ? "text-emerald-400" : "text-red-400"}`}>
+                          {item.ok ? "✓" : "✗"}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="mt-1 flex items-center justify-between border-t border-slate-800 pt-1">
+                      <span className="text-slate-400">Risk : Reward</span>
+                      <span className="font-semibold text-emerald-400">
+                        1:{smcMetrics.rr1} (BE) • 1:{smcMetrics.rr2} • 1:4.50
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">Loading analysis...</p>
+              )}
+            </div>
+
+            {/* Lot Size Calculator */}
+            <div
+              className={`rounded-xl border border-slate-800 bg-[#111827] p-3.5 ${
+                circuitBreaker.isLocked ? "opacity-50" : ""
+              }`}
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                  <Calculator className="h-3.5 w-3.5 text-emerald-400" />
+                  Lot Size Calculator
+                </h2>
+                <span className="text-xs font-bold text-white">{riskPct}% Risk</span>
+              </div>
+              <input
+                type="range"
+                min="0.25"
+                max="3.0"
+                step="0.25"
+                value={riskPct}
+                disabled={circuitBreaker.isLocked}
+                onChange={(e) => setRiskPct(parseFloat(e.target.value))}
+                className="mb-2.5 w-full accent-sky-500 disabled:cursor-not-allowed"
+              />
+              <div className="flex items-center justify-between rounded-lg bg-[#090d16] px-3 py-2 text-xs">
+                <span className="text-slate-400">
+                  Risk:{" "}
+                  <strong className="text-amber-400">
+                    {formatMoney(positionCalc.riskInCurrency, riskState.currency)}
+                  </strong>
+                </span>
+                <span className="text-sm font-bold text-emerald-400">
+                  {circuitBreaker.isLocked
+                    ? "LOCKED"
+                    : `${positionCalc.lotSize} ${
+                        riskState.accountType === "Cent" ? "Cent Lots" : "Lots"
+                      }`}
+                </span>
+              </div>
+              {riskState.balance <= 0 && !circuitBreaker.isLocked && (
+                <p className="mt-1.5 text-[10px] text-amber-400">
+                  Saldo masih 0. Klik &quot;Edit&quot; pada Balance untuk menghitung lot realistis.
+                </p>
+              )}
+            </div>
+
+            {/* AI Trade Auditor */}
+            <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                  <Bot className="h-3.5 w-3.5 text-sky-400" />
+                  AI Trade Auditor
+                </h2>
+                {auditorVerdict && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                      auditorVerdict === "GO"
+                        ? "bg-emerald-500/20 text-emerald-400"
+                        : "bg-red-500/20 text-red-400"
+                    }`}
+                  >
+                    {auditorVerdict}
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  className="flex-1 rounded-lg border border-slate-700 bg-[#090d16] px-2.5 py-1.5 text-xs text-white focus:border-sky-500 focus:outline-none"
+                />
+                <button
+                  onClick={runAuditor}
+                  disabled={auditorLoading}
+                  className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                >
+                  {auditorLoading ? "..." : "Audit"}
+                </button>
+              </div>
+              {auditorReply && (
+                <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-[#090d16] p-2.5 font-sans text-[11px] leading-relaxed text-slate-300">
+                  {auditorReply}
+                </pre>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Account Settings Modal */}
+      {settingsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">Pengaturan Akun Trading</h3>
+              <button
+                onClick={() => setSettingsOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block text-slate-300">Saldo Awal</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={draftBalance}
+                  onChange={(e) => setDraftBalance(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-slate-300">Mata Uang</label>
+                  <select
+                    value={draftCurrency}
+                    onChange={(e) => setDraftCurrency(e.target.value as Currency)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                  >
+                    <option value="USD">USD ($)</option>
+                    <option value="IDR">IDR (Rp)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-slate-300">Tipe Akun Exness</label>
+                  <select
+                    value={draftAccountType}
+                    onChange={(e) => setDraftAccountType(e.target.value as AccountType)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                  >
+                    <option value="Standard">Standard</option>
+                    <option value="Cent">Cent</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-slate-300">
+                  Batas Rugi Harian ({draftCurrency}) — 0 = Nonaktif
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={draftMaxDailyLoss}
+                  onChange={(e) => setDraftMaxDailyLoss(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setSettingsOpen(false)}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                onClick={saveAccountSettings}
+                className="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
+              >
+                Simpan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// === web/src/components/TradingChart.tsx ===
+"use client";
+
+import { useEffect, useRef } from "react";
+import {
+  CandlestickSeries,
+  ColorType,
+  createChart,
+  IChartApi,
+  UTCTimestamp,
+} from "lightweight-charts";
+import { Candle, SmcAnalysis } from "@/lib/analyzer";
+
+interface TradingChartProps {
+  candles: Candle[];
+  analysis: SmcAnalysis | null;
+}
+
+export default function TradingChart({ candles, analysis }: TradingChartProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const chart = createChart(container, {
+      layout: {
+        background: { type: ColorType.Solid, color: "#0b0f19" },
+        textColor: "#94a3b8",
+      },
+      grid: {
+        vertLines: { color: "#1e293b" },
+        horzLines: { color: "#1e293b" },
+      },
+      width: container.clientWidth,
+      height: 440,
+      timeScale: {
+        timeVisible: true,
+        secondsVisible: false,
+        borderColor: "#1e293b",
+      },
+      rightPriceScale: {
+        borderColor: "#1e293b",
+      },
+    });
+
+    chartRef.current = chart;
+
+    const candleSeries = chart.addSeries(CandlestickSeries, {
+      upColor: "#10b981",
+      downColor: "#ef4444",
+      borderVisible: false,
+      wickUpColor: "#10b981",
+      wickDownColor: "#ef4444",
+    });
+
+    if (candles.length > 0) {
+      candleSeries.setData(
+        candles.map((c) => ({
+          time: c.time as UTCTimestamp,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+        }))
+      );
+      chart.timeScale().fitContent();
+    }
+
+    if (analysis) {
+      candleSeries.createPriceLine({
+        price: analysis.entryZone.mid,
+        color: "#38bdf8",
+        lineWidth: 2,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: "ENTRY",
+      });
+
+      candleSeries.createPriceLine({
+        price: analysis.stopLoss,
+        color: "#ef4444",
+        lineWidth: 2,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: "SL",
+      });
+
+      candleSeries.createPriceLine({
+        price: analysis.tp1,
+        color: "#10b981",
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: "TP1 (1:1.5 BE)",
+      });
+
+      candleSeries.createPriceLine({
+        price: analysis.tp2,
+        color: "#22c55e",
+        lineWidth: 2,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: "TP2 (1:3)",
+      });
+
+      candleSeries.createPriceLine({
+        price: analysis.tp3,
+        color: "#16a34a",
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: "TP3 (1:4.5)",
+      });
+
+      if (analysis.oteZone) {
+        candleSeries.createPriceLine({
+          price: analysis.oteZone.high,
+          color: "#6366f1",
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: "OTE 0.618",
+        });
+        candleSeries.createPriceLine({
+          price: analysis.oteZone.low,
+          color: "#6366f1",
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: "OTE 0.786",
+        });
+      }
+
+      if (analysis.liquiditySweep) {
+        candleSeries.createPriceLine({
+          price: analysis.liquiditySweep.price,
+          color: "#ec4899",
+          lineWidth: 1,
+          lineStyle: 1,
+          axisLabelVisible: true,
+          title: `SWEEP (${analysis.liquiditySweep.type === "BSL_SWEEP" ? "BSL" : "SSL"})`,
+        });
+      }
+
+      const latestOb = analysis.orderBlocks[analysis.orderBlocks.length - 1];
+      if (latestOb) {
+        candleSeries.createPriceLine({
+          price: (latestOb.high + latestOb.low) / 2,
+          color: "#a855f7",
+          lineWidth: 1,
+          lineStyle: 3,
+          axisLabelVisible: true,
+          title: `${latestOb.type} OB`,
+        });
+      }
+
+      const latestFvg = analysis.fvgs[analysis.fvgs.length - 1];
+      if (latestFvg) {
+        candleSeries.createPriceLine({
+          price: (latestFvg.top + latestFvg.bottom) / 2,
+          color: "#f59e0b",
+          lineWidth: 1,
+          lineStyle: 3,
+          axisLabelVisible: true,
+          title: `${latestFvg.type} FVG`,
+        });
+      }
+    }
+
+    const handleResize = () => {
+      if (container && chartRef.current) {
+        chartRef.current.applyOptions({ width: container.clientWidth });
+      }
+    };
+
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      chart.remove();
+      chartRef.current = null;
+    };
+  }, [candles, analysis]);
+
+  return (
+    <div className="w-full rounded-xl border border-slate-800 bg-[#0b0f19] p-2">
+      <div ref={containerRef} className="w-full" />
+    </div>
+  );
+}
+
+
+// === web/src/lib/analyzer.ts ===
+export interface Candle {
+  time: number; // Unix timestamp in seconds
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+}
+
+export interface FairValueGap {
+  type: "BULLISH" | "BEARISH";
+  top: number;
+  bottom: number;
+  time: number;
+}
+
+export interface OrderBlock {
+  type: "BULLISH" | "BEARISH";
+  high: number;
+  low: number;
+  time: number;
+}
+
+export interface LiquidityLevel {
+  type: "BSL" | "SSL"; // Buy-Side Liquidity (Swing High) / Sell-Side Liquidity (Swing Low)
+  price: number;
+  time: number;
+}
+
+export interface LiquiditySweep {
+  type: "BSL_SWEEP" | "SSL_SWEEP";
+  price: number;
+  time: number;
+}
+
+export interface OteZone {
+  low: number;
+  high: number;
+  mid: number;
+  direction: "BULLISH" | "BEARISH";
+}
+
+export type KillzoneSession =
+  | "LONDON KILLZONE"
+  | "NY KILLZONE"
+  | "ASIAN SESSION"
+  | "OFF-HOURS";
+
+export interface ConfluenceChecklist {
+  htfTrendAligned: boolean;
+  liquiditySwept: boolean;
+  fvgObConfluence: boolean;
+  adxTrendStrength: boolean;
+  activeKillzone: boolean;
+  structureOrOteAligned: boolean;
+}
+
+export interface SmcAnalysis {
+  symbol: string;
+  timeframe: string;
+  currentPrice: number;
+  trend: "BULLISH" | "BEARISH" | "RANGING";
+  structureEvent: "BOS" | "CHoCH" | "NONE";
+  bias: "BUY" | "SELL" | "WAIT";
+  confidence: number; // 0 - 100
+  confluenceCount: number; // out of 6
+  session: KillzoneSession;
+  entryZone: { low: number; high: number; mid: number };
+  stopLoss: number;
+  tp1: number; // 1:1.5 RR (Move SL to BE)
+  tp2: number; // 1:3.0 RR
+  tp3: number; // 1:4.5 RR
+  atr14: number;
+  adx14: number;
+  ema20: number;
+  ema50: number;
+  ema200: number;
+  fvgs: FairValueGap[];
+  orderBlocks: OrderBlock[];
+  liquidityLevels: LiquidityLevel[];
+  liquiditySweep: LiquiditySweep | null;
+  oteZone: OteZone | null;
+  checklist: ConfluenceChecklist;
+  reasons: string[];
+}
+
+function calculateEMA(values: number[], period: number): number[] {
+  if (values.length === 0) return [];
+  const k = 2 / (period + 1);
+  const ema: number[] = [values[0]];
+  for (let i = 1; i < values.length; i++) {
+    ema.push(values[i] * k + ema[i - 1] * (1 - k));
+  }
+  return ema;
+}
+
+function calculateATR(candles: Candle[], period = 14): number {
+  if (candles.length < 2) return 0;
+  const trs: number[] = [];
+  for (let i = 1; i < candles.length; i++) {
+    const curr = candles[i];
+    const prev = candles[i - 1];
+    const tr = Math.max(
+      curr.high - curr.low,
+      Math.abs(curr.high - prev.close),
+      Math.abs(curr.low - prev.close)
+    );
+    trs.push(tr);
+  }
+  const slice = trs.slice(-period);
+  return slice.reduce((acc, v) => acc + v, 0) / slice.length;
+}
+
+function calculateADX(candles: Candle[], period = 14): number {
+  if (candles.length < period * 2) return 20;
+  const plusDM: number[] = [];
+  const minusDM: number[] = [];
+  const tr: number[] = [];
+
+  for (let i = 1; i < candles.length; i++) {
+    const curr = candles[i];
+    const prev = candles[i - 1];
+    const upMove = curr.high - prev.high;
+    const downMove = prev.low - curr.low;
+
+    plusDM.push(upMove > downMove && upMove > 0 ? upMove : 0);
+    minusDM.push(downMove > upMove && downMove > 0 ? downMove : 0);
+    tr.push(
+      Math.max(
+        curr.high - curr.low,
+        Math.abs(curr.high - prev.close),
+        Math.abs(curr.low - prev.close)
+      )
+    );
+  }
+
+  let smoothTR = tr.slice(0, period).reduce((a, b) => a + b, 0);
+  let smoothPlusDM = plusDM.slice(0, period).reduce((a, b) => a + b, 0);
+  let smoothMinusDM = minusDM.slice(0, period).reduce((a, b) => a + b, 0);
+
+  const dxValues: number[] = [];
+  for (let i = period; i < tr.length; i++) {
+    smoothTR = smoothTR - smoothTR / period + tr[i];
+    smoothPlusDM = smoothPlusDM - smoothPlusDM / period + plusDM[i];
+    smoothMinusDM = smoothMinusDM - smoothMinusDM / period + minusDM[i];
+
+    const plusDI = smoothTR > 0 ? (smoothPlusDM / smoothTR) * 100 : 0;
+    const minusDI = smoothTR > 0 ? (smoothMinusDM / smoothTR) * 100 : 0;
+    const diSum = plusDI + minusDI;
+    const dx = diSum > 0 ? (Math.abs(plusDI - minusDI) / diSum) * 100 : 0;
+    dxValues.push(dx);
+  }
+
+  if (dxValues.length === 0) return 20;
+  const recentDx = dxValues.slice(-period);
+  return recentDx.reduce((a, b) => a + b, 0) / recentDx.length;
+}
+
+/**
+ * 5-bar fractal swing high/low detection (2 bars left + center + 2 bars right)
+ */
+function detectSwings(candles: Candle[], lookback = 2): LiquidityLevel[] {
+  const levels: LiquidityLevel[] = [];
+  for (let i = lookback; i < candles.length - lookback; i++) {
+    const c = candles[i];
+    let isHigh = true;
+    let isLow = true;
+    for (let j = i - lookback; j <= i + lookback; j++) {
+      if (j === i) continue;
+      if (candles[j].high >= c.high) isHigh = false;
+      if (candles[j].low <= c.low) isLow = false;
+    }
+    if (isHigh) levels.push({ type: "BSL", price: c.high, time: c.time });
+    if (isLow) levels.push({ type: "SSL", price: c.low, time: c.time });
+  }
+  return levels.slice(-8);
+}
+
+/**
+ * Detect Liquidity Sweep: wick pierces previous swing high/low and closes back inside range
+ */
+function detectLiquiditySweep(
+  candles: Candle[],
+  swings: LiquidityLevel[]
+): LiquiditySweep | null {
+  if (candles.length < 10 || swings.length === 0) return null;
+  const recentCandles = candles.slice(-8);
+
+  for (let i = recentCandles.length - 1; i >= 0; i--) {
+    const c = recentCandles[i];
+    for (const s of [...swings].reverse()) {
+      if (s.time >= c.time) continue;
+      if (s.type === "BSL" && c.high > s.price && c.close < s.price) {
+        return { type: "BSL_SWEEP", price: c.high, time: c.time };
+      }
+      if (s.type === "SSL" && c.low < s.price && c.close > s.price) {
+        return { type: "SSL_SWEEP", price: c.low, time: c.time };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Detect Unmitigated FVG with middle candle body impulse > 1.3x ATR
+ */
+function detectUnmitigatedFVGs(candles: Candle[], atr: number): FairValueGap[] {
+  const fvgs: FairValueGap[] = [];
+  for (let i = 2; i < candles.length; i++) {
+    const c1 = candles[i - 2];
+    const c2 = candles[i - 1];
+    const c3 = candles[i];
+    const impulseBody = Math.abs(c2.close - c2.open);
+    if (impulseBody < atr * 1.3) continue;
+
+    if (c1.high < c3.low) {
+      const bottom = c1.high;
+      const top = c3.low;
+      const mitigated = candles.slice(i + 1).some((fc) => fc.low <= bottom);
+      if (!mitigated) {
+        fvgs.push({ type: "BULLISH", bottom, top, time: c2.time });
+      }
+    }
+    if (c1.low > c3.high) {
+      const top = c1.low;
+      const bottom = c3.high;
+      const mitigated = candles.slice(i + 1).some((fc) => fc.high >= top);
+      if (!mitigated) {
+        fvgs.push({ type: "BEARISH", top, bottom, time: c2.time });
+      }
+    }
+  }
+  return fvgs.slice(-4);
+}
+
+function detectOrderBlocks(candles: Candle[], atr: number): OrderBlock[] {
+  const obs: OrderBlock[] = [];
+  for (let i = 1; i < candles.length - 1; i++) {
+    const prev = candles[i];
+    const next = candles[i + 1];
+    const impulse = Math.abs(next.close - next.open);
+    if (impulse < atr * 1.2) continue;
+
+    if (prev.close < prev.open && next.close > next.open) {
+      obs.push({
+        type: "BULLISH",
+        high: prev.high,
+        low: prev.low,
+        time: prev.time,
+      });
+    }
+    if (prev.close > prev.open && next.close < next.open) {
+      obs.push({
+        type: "BEARISH",
+        high: prev.high,
+        low: prev.low,
+        time: prev.time,
+      });
+    }
+  }
+  return obs.slice(-4);
+}
+
+/**
+ * ICT Killzone Session Detector in WIB (UTC+7)
+ * London Killzone: 14:00 - 17:00 WIB
+ * NY Killzone: 19:00 - 23:59 WIB
+ * Asian Session: 07:00 - 13:59 WIB
+ * Off-Hours: Other hours
+ */
+export function detectKillzoneSession(date: Date = new Date()): KillzoneSession {
+  const wibHour = (date.getUTCHours() + 7) % 24;
+  if (wibHour >= 14 && wibHour < 17) return "LONDON KILLZONE";
+  if (wibHour >= 19 && wibHour <= 23) return "NY KILLZONE";
+  if (wibHour >= 7 && wibHour < 14) return "ASIAN SESSION";
+  return "OFF-HOURS";
+}
+
+function calculateOteZone(
+  swings: LiquidityLevel[],
+  direction: "BULLISH" | "BEARISH"
+): OteZone | null {
+  const lastBsl = [...swings].reverse().find((s) => s.type === "BSL");
+  const lastSsl = [...swings].reverse().find((s) => s.type === "SSL");
+  if (!lastBsl || !lastSsl || lastBsl.price <= lastSsl.price) return null;
+
+  const range = lastBsl.price - lastSsl.price;
+  if (direction === "BULLISH") {
+    return {
+      high: lastBsl.price - range * 0.618,
+      low: lastBsl.price - range * 0.786,
+      mid: lastBsl.price - range * 0.705,
+      direction: "BULLISH",
+    };
+  }
+  return {
+    low: lastSsl.price + range * 0.618,
+    high: lastSsl.price + range * 0.786,
+    mid: lastSsl.price + range * 0.705,
+    direction: "BEARISH",
+  };
+}
+
+export function analyzeMarket(
+  symbol: string,
+  timeframe: string,
+  candles: Candle[]
+): SmcAnalysis {
+  const closes = candles.map((c) => c.close);
+  const currentPrice = closes[closes.length - 1] ?? 0;
+
+  const ema20Arr = calculateEMA(closes, 20);
+  const ema50Arr = calculateEMA(closes, 50);
+  const ema200Arr = calculateEMA(closes, 200);
+
+  const ema20 = ema20Arr[ema20Arr.length - 1] ?? currentPrice;
+  const ema50 = ema50Arr[ema50Arr.length - 1] ?? currentPrice;
+  const ema200 = ema200Arr[ema200Arr.length - 1] ?? currentPrice;
+  const atr14 = calculateATR(candles, 14) || currentPrice * 0.002;
+  const adx14 = calculateADX(candles, 14);
+  const session = detectKillzoneSession();
+
+  const liquidityLevels = detectSwings(candles, 2);
+  const liquiditySweep = detectLiquiditySweep(candles, liquidityLevels);
+  const fvgs = detectUnmitigatedFVGs(candles, atr14);
+  const orderBlocks = detectOrderBlocks(candles, atr14);
+
+  const reasons: string[] = [];
+  let bullScore = 0;
+  let bearScore = 0;
+
+  // 1. HTF Trend Alignment (EMA 20 / 50 / 200)
+  const bullEma = ema20 > ema50 && currentPrice > ema200;
+  const bearEma = ema20 < ema50 && currentPrice < ema200;
+  if (bullEma) {
+    bullScore += 20;
+    reasons.push("HTF Bullish EMA alignment (EMA20 > EMA50, price > EMA200)");
+  } else if (bearEma) {
+    bearScore += 20;
+    reasons.push("HTF Bearish EMA alignment (EMA20 < EMA50, price < EMA200)");
+  } else {
+    reasons.push("Mixed EMA structure (no clear HTF trend)");
+  }
+
+  // 2. Market Structure (BOS / CHoCH on 5-bar fractals)
+  const lastBsl = [...liquidityLevels].reverse().find((l) => l.type === "BSL");
+  const lastSsl = [...liquidityLevels].reverse().find((l) => l.type === "SSL");
+  let structureEvent: "BOS" | "CHoCH" | "NONE" = "NONE";
+  let bullStructure = false;
+  let bearStructure = false;
+
+  if (lastBsl && currentPrice > lastBsl.price) {
+    structureEvent = ema20 > ema50 ? "BOS" : "CHoCH";
+    bullStructure = true;
+    bullScore += 20;
+    reasons.push(`Bullish ${structureEvent} above fractal high (${lastBsl.price.toFixed(2)})`);
+  } else if (lastSsl && currentPrice < lastSsl.price) {
+    structureEvent = ema20 < ema50 ? "BOS" : "CHoCH";
+    bearStructure = true;
+    bearScore += 20;
+    reasons.push(`Bearish ${structureEvent} below fractal low (${lastSsl.price.toFixed(2)})`);
+  }
+
+  // 3. Liquidity Sweep
+  if (liquiditySweep?.type === "SSL_SWEEP") {
+    bullScore += 20;
+    reasons.push(`SSL Liquidity Swept at ${liquiditySweep.price.toFixed(2)}`);
+  } else if (liquiditySweep?.type === "BSL_SWEEP") {
+    bearScore += 20;
+    reasons.push(`BSL Liquidity Swept at ${liquiditySweep.price.toFixed(2)}`);
+  }
+
+  // 4. Unmitigated FVG + Order Block Confluence
+  const latestBullFvg = [...fvgs].reverse().find((f) => f.type === "BULLISH");
+  const latestBearFvg = [...fvgs].reverse().find((f) => f.type === "BEARISH");
+  const latestBullOb = [...orderBlocks].reverse().find((o) => o.type === "BULLISH");
+  const latestBearOb = [...orderBlocks].reverse().find((o) => o.type === "BEARISH");
+
+  const bullFvgOb = Boolean(latestBullFvg && latestBullOb);
+  const bearFvgOb = Boolean(latestBearFvg && latestBearOb);
+
+  if (bullFvgOb) {
+    bullScore += 20;
+    reasons.push("Unmitigated Bullish FVG + Order Block confluence");
+  } else if (latestBullFvg || latestBullOb) {
+    bullScore += 10;
+  }
+
+  if (bearFvgOb) {
+    bearScore += 20;
+    reasons.push("Unmitigated Bearish FVG + Order Block confluence");
+  } else if (latestBearFvg || latestBearOb) {
+    bearScore += 10;
+  }
+
+  // 5. ADX(14) Trend Strength Filter
+  const adxValid = adx14 >= 20;
+  if (adxValid) {
+    bullScore += 10;
+    bearScore += 10;
+    reasons.push(`ADX(14) = ${adx14.toFixed(1)} (Trending market)`);
+  } else {
+    bullScore -= 10;
+    bearScore -= 10;
+    reasons.push(`ADX(14) = ${adx14.toFixed(1)} < 20 (Sideways/choppy filter)`);
+  }
+
+  // 6. ICT Killzone Session
+  const activeKillzone =
+    session === "LONDON KILLZONE" || session === "NY KILLZONE";
+  if (activeKillzone) {
+    bullScore += 10;
+    bearScore += 10;
+    reasons.push(`Active ${session} (high institutional volume)`);
+  } else {
+    bullScore -= 15;
+    bearScore -= 15;
+    reasons.push(`${session} (low institutional volume)`);
+  }
+
+  const isBullFavored = bullScore >= bearScore;
+  const preferredDir: "BULLISH" | "BEARISH" = isBullFavored ? "BULLISH" : "BEARISH";
+  const oteZone = calculateOteZone(liquidityLevels, preferredDir);
+
+  const checklist: ConfluenceChecklist = {
+    htfTrendAligned: isBullFavored ? bullEma : bearEma,
+    liquiditySwept: isBullFavored
+      ? liquiditySweep?.type === "SSL_SWEEP"
+      : liquiditySweep?.type === "BSL_SWEEP",
+    fvgObConfluence: isBullFavored ? bullFvgOb : bearFvgOb,
+    adxTrendStrength: adxValid,
+    activeKillzone,
+    structureOrOteAligned: isBullFavored ? bullStructure : bearStructure,
+  };
+
+  const confluenceCount = Object.values(checklist).filter(Boolean).length;
+  const rawConfidence = Math.max(bullScore, bearScore, 15);
+  const confidence = Math.max(0, Math.min(98, rawConfidence));
+
+  const trend: "BULLISH" | "BEARISH" | "RANGING" = !adxValid
+    ? "RANGING"
+    : bullScore > bearScore + 10
+    ? "BULLISH"
+    : bearScore > bullScore + 10
+    ? "BEARISH"
+    : "RANGING";
+
+  // Strict Gate: require >= 4 of 6 confluences AND >= 70% confidence
+  let bias: "BUY" | "SELL" | "WAIT" = "WAIT";
+  if (confluenceCount >= 4 && confidence >= 70) {
+    bias = isBullFavored ? "BUY" : "SELL";
+  }
+
+  const isSell = bias === "SELL" || (bias === "WAIT" && !isBullFavored);
+
+  // Entry snapped to nearest unmitigated OB / FVG / OTE within 1.5x ATR
+  const maxDist = atr14 * 1.5;
+  interface EntryCandidate {
+    entry: number;
+    slAnchor: number;
+  }
+  const candidates: EntryCandidate[] = [];
+
+  if (isSell) {
+    for (const ob of orderBlocks) {
+      if (ob.type === "BEARISH") {
+        candidates.push({ entry: ob.low, slAnchor: ob.high });
+      }
+    }
+    for (const fvg of fvgs) {
+      if (fvg.type === "BEARISH") {
+        candidates.push({ entry: (fvg.top + fvg.bottom) / 2, slAnchor: fvg.top });
+      }
+    }
+    if (oteZone) {
+      candidates.push({ entry: oteZone.mid, slAnchor: oteZone.high });
+    }
+  } else {
+    for (const ob of orderBlocks) {
+      if (ob.type === "BULLISH") {
+        candidates.push({ entry: ob.high, slAnchor: ob.low });
+      }
+    }
+    for (const fvg of fvgs) {
+      if (fvg.type === "BULLISH") {
+        candidates.push({ entry: (fvg.top + fvg.bottom) / 2, slAnchor: fvg.bottom });
+      }
+    }
+    if (oteZone) {
+      candidates.push({ entry: oteZone.mid, slAnchor: oteZone.low });
+    }
+  }
+
+  const validCandidates = candidates
+    .filter((c) =>
+      isSell
+        ? c.entry > currentPrice && c.entry - currentPrice <= maxDist
+        : c.entry < currentPrice && currentPrice - c.entry <= maxDist
+    )
+    .sort((a, b) => Math.abs(currentPrice - a.entry) - Math.abs(currentPrice - b.entry));
+
+  const bestCandidate = validCandidates[0] ?? null;
+  const entryMid = bestCandidate ? bestCandidate.entry : currentPrice;
+
+  const entryLow = entryMid - atr14 * 0.2;
+  const entryHigh = entryMid + atr14 * 0.2;
+
+  // Tight SL: beyond selected zone/OB/swing + 0.1 * ATR(14) buffer, clamped by timeframe
+  const buffer = atr14 * 0.1;
+  let rawStopLoss: number;
+  if (isSell) {
+    const anchor = bestCandidate
+      ? bestCandidate.slAnchor
+      : liquiditySweep?.type === "BSL_SWEEP"
+      ? liquiditySweep.price
+      : entryMid + atr14;
+    rawStopLoss = anchor + buffer;
+  } else {
+    const anchor = bestCandidate
+      ? bestCandidate.slAnchor
+      : liquiditySweep?.type === "SSL_SWEEP"
+      ? liquiditySweep.price
+      : entryMid - atr14;
+    rawStopLoss = anchor - buffer;
+  }
+
+  const tfUpper = timeframe.toUpperCase();
+  const maxSlDist =
+    tfUpper === "M5" ? 2.0 : tfUpper === "M15" ? 3.0 : 5.0;
+  const riskDist = Math.min(
+    maxSlDist,
+    Math.max(0.1, Math.abs(entryMid - rawStopLoss))
+  );
+  const stopLoss = isSell ? entryMid + riskDist : entryMid - riskDist;
+  const tp1 = isSell ? entryMid - riskDist * 1.5 : entryMid + riskDist * 1.5;
+  const tp2 = isSell ? entryMid - riskDist * 3.0 : entryMid + riskDist * 3.0;
+  const tp3 = isSell ? entryMid - riskDist * 4.5 : entryMid + riskDist * 4.5;
+
+  return {
+    symbol,
+    timeframe,
+    currentPrice,
+    trend,
+    structureEvent,
+    bias,
+    confidence,
+    confluenceCount,
+    session,
+    entryZone: { low: entryLow, high: entryHigh, mid: entryMid },
+    stopLoss,
+    tp1,
+    tp2,
+    tp3,
+    atr14,
+    adx14,
+    ema20,
+    ema50,
+    ema200,
+    fvgs,
+    orderBlocks,
+    liquidityLevels,
+    liquiditySweep,
+    oteZone,
+    checklist,
+    reasons,
+  };
+}
+
+export function calculateLotSize(
+  balance: number,
+  riskPct: number,
+  slDistancePrice: number,
+  symbol: string
+): { riskUsd: number; lotSize: number } {
+  const riskUsd = Math.max(0, balance * (riskPct / 100));
+  if (slDistancePrice <= 0) return { riskUsd, lotSize: 0.01 };
+
+  // Approximate contract value per 1.00 price move per 1.0 lot
+  const contractMultiplier = symbol.includes("XAU")
+    ? 100
+    : symbol.includes("BTC")
+    ? 1
+    : 100000;
+
+  const rawLot = riskUsd / (slDistancePrice * contractMultiplier);
+  const lotSize = Math.max(0.01, Math.round(rawLot * 100) / 100);
+  return { riskUsd: Math.round(riskUsd * 100) / 100, lotSize };
+}
+
+
+// === web/src/app/api/market/route.ts ===
+import { NextRequest, NextResponse } from "next/server";
+import { analyzeMarket, Candle } from "@/lib/analyzer";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const YAHOO_SYMBOL_MAP: Record<string, string> = {
+  XAUUSD: "GC=F",
+  BTCUSD: "BTC-USD",
+  EURUSD: "EURUSD=X",
+  GBPUSD: "GBPUSD=X",
+  USDJPY: "USDJPY=X",
+};
+
+const YAHOO_INTERVAL_MAP: Record<string, { interval: string; range: string }> = {
+  M5: { interval: "5m", range: "5d" },
+  M15: { interval: "15m", range: "5d" },
+  H1: { interval: "60m", range: "1mo" },
+  H4: { interval: "1h", range: "3mo" },
+};
+
+const TWELVE_INTERVAL_MAP: Record<string, string> = {
+  M5: "5min",
+  M15: "15min",
+  H1: "1h",
+  H4: "4h",
+};
+
+function formatTwelveSymbol(symbol: string): string {
+  if (symbol === "XAUUSD") return "XAU/USD";
+  if (symbol === "BTCUSD") return "BTC/USD";
+  if (symbol.length === 6) return `${symbol.slice(0, 3)}/${symbol.slice(3)}`;
+  return symbol;
+}
+
+async function fetchTwelveData(symbol: string, timeframe: string): Promise<Candle[] | null> {
+  const apiKey = process.env.TWELVEDATA_API_KEY;
+  if (!apiKey) return null;
+
+  const interval = TWELVE_INTERVAL_MAP[timeframe] || "15min";
+  const tdSymbol = formatTwelveSymbol(symbol);
+  const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(
+    tdSymbol
+  )}&interval=${interval}&outputsize=180&apikey=${apiKey}`;
+
+  const res = await fetch(url, { next: { revalidate: 15 } });
+  if (!res.ok) return null;
+  const json = await res.json();
+  if (!Array.isArray(json.values)) return null;
+
+  return json.values
+    .map((v: Record<string, string>) => ({
+      time: Math.floor(new Date(v.datetime.replace(" ", "T") + "Z").getTime() / 1000),
+      open: parseFloat(v.open),
+      high: parseFloat(v.high),
+      low: parseFloat(v.low),
+      close: parseFloat(v.close),
+      volume: v.volume ? parseFloat(v.volume) : 0,
+    }))
+    .filter((c: Candle) => !Number.isNaN(c.close))
+    .reverse();
+}
+
+async function fetchYahooFinance(symbol: string, timeframe: string): Promise<Candle[]> {
+  const yfSymbol = YAHOO_SYMBOL_MAP[symbol] || "GC=F";
+  const cfg = YAHOO_INTERVAL_MAP[timeframe] || YAHOO_INTERVAL_MAP.M15;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+    yfSymbol
+  )}?interval=${cfg.interval}&range=${cfg.range}`;
+
+  const res = await fetch(url, {
+    headers: { "User-Agent": "Mozilla/5.0" },
+    next: { revalidate: 15 },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Yahoo Finance returned ${res.status}`);
+  }
+
+  const json = await res.json();
+  const result = json?.chart?.result?.[0];
+  if (!result) throw new Error("No chart data from Yahoo Finance");
+
+  const timestamps: number[] = result.timestamp || [];
+  const quote = result.indicators?.quote?.[0] || {};
+  const candles: Candle[] = [];
+
+  for (let i = 0; i < timestamps.length; i++) {
+    const open = quote.open?.[i];
+    const high = quote.high?.[i];
+    const low = quote.low?.[i];
+    const close = quote.close?.[i];
+    if (
+      open == null ||
+      high == null ||
+      low == null ||
+      close == null ||
+      Number.isNaN(close)
+    ) {
+      continue;
+    }
+    candles.push({
+      time: timestamps[i],
+      open: Number(open),
+      high: Number(high),
+      low: Number(low),
+      close: Number(close),
+      volume: quote.volume?.[i] ? Number(quote.volume[i]) : 0,
+    });
+  }
+
+  return candles.slice(-180);
+}
+
+async function fetchSpotGoldPrice(): Promise<{
+  price: number | null;
+  source?: string;
+  error?: string;
+}> {
+  const errs: string[] = [];
+
+  // Source 1: gold-api.com
+  try {
+    const res = await fetch("https://api.gold-api.com/price/XAU", {
+      cache: "no-store",
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const price = Number(data?.price);
+      if (!Number.isNaN(price) && price > 1000) {
+        return { price, source: "gold_api_spot" };
+      }
+      errs.push("goldapi_invalid");
+    } else {
+      errs.push(`goldapi_${res.status}`);
+    }
+  } catch {
+    errs.push("goldapi_err");
+  }
+
+  // Source 2: goldprice.org
+  try {
+    const res = await fetch("https://data-asg.goldprice.org/dbXRates/USD", {
+      cache: "no-store",
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const price = Number(data?.items?.[0]?.xauPrice);
+      if (!Number.isNaN(price) && price > 1000) {
+        return { price, source: "goldprice_spot" };
+      }
+      errs.push("goldprice_invalid");
+    } else {
+      errs.push(`goldprice_${res.status}`);
+    }
+  } catch {
+    errs.push("goldprice_err");
+  }
+
+  return { price: null, error: errs.join(",") || "spot_err" };
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const symbol = (searchParams.get("symbol") || "XAUUSD").toUpperCase();
+  const timeframe = (searchParams.get("timeframe") || "M15").toUpperCase();
+
+  try {
+    let source = "twelvedata";
+    let candles = await fetchTwelveData(symbol, timeframe);
+
+    if (!candles || candles.length < 30) {
+      source = "yahoo_finance";
+      candles = await fetchYahooFinance(symbol, timeframe);
+    }
+
+    if (symbol === "XAUUSD" && candles.length > 0) {
+      const spot = await fetchSpotGoldPrice();
+      if (spot.price !== null && spot.source) {
+        const offset = spot.price - candles[candles.length - 1].close;
+        candles = candles.map((c) => ({
+          ...c,
+          open: round2(c.open + offset),
+          high: round2(c.high + offset),
+          low: round2(c.low + offset),
+          close: round2(c.close + offset),
+        }));
+        source = spot.source;
+      } else {
+        source = `${source} (${spot.error || "spot_err"})`;
+      }
+    }
+
+    const analysis = analyzeMarket(symbol, timeframe, candles);
+
+    return NextResponse.json({
+      ok: true,
+      source,
+      candles,
+      analysis,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to load market data";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}
+

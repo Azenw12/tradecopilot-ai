@@ -24,30 +24,48 @@ import { calculateLotSize, Candle, SmcAnalysis } from "@/lib/analyzer";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "USDJPY"];
 const TIMEFRAMES = ["M5", "M15", "H1", "H4"];
 const STORAGE_KEY = "tradecopilot_risk_state_v2";
-const USD_TO_IDR = 16000;
+const DEFAULT_USD_TO_IDR = 18342;
 
 type Currency = "USD" | "IDR";
 type AccountType = "Standard" | "Cent";
+type SetupStatus = "SCANNING" | "RUNNING" | "PARTIAL_BE";
+
+interface LockedSetup {
+  pair: string;
+  timeframe: string;
+  bias: "BUY" | "SELL" | "WAIT";
+  entry: number;
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  lotSize: number;
+}
 
 interface TradeRecord {
   id: string;
   time: string;
   pair: string;
-  result: "WIN" | "LOSS";
+  result: "WIN" | "LOSS" | "TP_FULL" | "PARTIAL" | "ADJ";
   pnl: number;
+  note?: string;
 }
 
 interface LocalRiskState {
   balance: number;
   currency: Currency;
   accountType: AccountType;
+  usdToIdr: number;
   dailyPnl: number;
   tradesToday: number;
+  lossesToday: number;
   consecutiveLosses: number;
   maxTradesPerDay: number;
   maxConsecutiveLosses: number;
   maxDailyLoss: number;
   defaultRiskPct: number;
+  setupStatus: SetupStatus;
+  lockedSetup: LockedSetup | null;
   tradeHistory: TradeRecord[];
 }
 
@@ -55,13 +73,17 @@ const DEFAULT_RISK_STATE: LocalRiskState = {
   balance: 0,
   currency: "USD",
   accountType: "Standard",
+  usdToIdr: DEFAULT_USD_TO_IDR,
   dailyPnl: 0,
   tradesToday: 0,
+  lossesToday: 0,
   consecutiveLosses: 0,
   maxTradesPerDay: 5,
   maxConsecutiveLosses: 2,
   maxDailyLoss: 0,
   defaultRiskPct: 1.0,
+  setupStatus: "SCANNING",
+  lockedSetup: null,
   tradeHistory: [],
 };
 
@@ -90,7 +112,6 @@ export default function DashboardPage() {
   const [loadingMarket, setLoadingMarket] = useState(false);
 
   const [riskState, setRiskState] = useState<LocalRiskState>(DEFAULT_RISK_STATE);
-  const [mt5Connected, setMt5Connected] = useState(false);
   const [riskPct, setRiskPct] = useState(1.0);
 
   // Account Settings Modal
@@ -99,9 +120,16 @@ export default function DashboardPage() {
   const [draftCurrency, setDraftCurrency] = useState<Currency>("USD");
   const [draftAccountType, setDraftAccountType] = useState<AccountType>("Standard");
   const [draftMaxDailyLoss, setDraftMaxDailyLoss] = useState("0");
+  const [draftUsdToIdr, setDraftUsdToIdr] = useState(String(DEFAULT_USD_TO_IDR));
 
-  // Quick Trade Logger
+  // Balance Adjustment / Cashback Modal
+  const [adjOpen, setAdjOpen] = useState(false);
+  const [adjAmount, setAdjAmount] = useState("");
+  const [adjType, setAdjType] = useState<"Cashback" | "Deposit" | "Withdraw">("Cashback");
+
+  // Quick Trade Logger & Win Confirmation Popup
   const [tradeAmount, setTradeAmount] = useState("");
+  const [winModalOpen, setWinModalOpen] = useState(false);
 
   // AI Trade Auditor
   const [question, setQuestion] = useState("Should I take this setup?");
@@ -147,18 +175,21 @@ export default function DashboardPage() {
     setDraftCurrency(riskState.currency);
     setDraftAccountType(riskState.accountType);
     setDraftMaxDailyLoss(String(riskState.maxDailyLoss));
+    setDraftUsdToIdr(String(riskState.usdToIdr || DEFAULT_USD_TO_IDR));
     setSettingsOpen(true);
   };
 
   const saveAccountSettings = () => {
     const parsedBalance = Math.max(0, parseFloat(draftBalance) || 0);
     const parsedMaxLoss = Math.max(0, parseFloat(draftMaxDailyLoss) || 0);
+    const parsedRate = Math.max(1000, parseFloat(draftUsdToIdr) || DEFAULT_USD_TO_IDR);
     updateRiskState((prev) => ({
       ...prev,
       balance: parsedBalance,
       currency: draftCurrency,
       accountType: draftAccountType,
       maxDailyLoss: parsedMaxLoss,
+      usdToIdr: parsedRate,
     }));
     setSettingsOpen(false);
   };
@@ -178,25 +209,6 @@ export default function DashboardPage() {
     }
   }, [symbol, timeframe]);
 
-  const pollMt5 = useCallback(async () => {
-    try {
-      const res = await fetch("/api/mt5-sync");
-      const data = await res.json();
-      if (data.ok && data.connected && data.snapshot) {
-        setMt5Connected(true);
-        updateRiskState((prev) => ({
-          ...prev,
-          balance: data.snapshot.balance,
-          dailyPnl: data.snapshot.daily_pnl,
-          tradesToday: data.snapshot.total_trades_today,
-          consecutiveLosses: data.snapshot.consecutive_losses,
-        }));
-      }
-    } catch {
-      // ignore transient polling errors
-    }
-  }, [updateRiskState]);
-
   useEffect(() => {
     const t = setTimeout(() => void fetchMarket(), 0);
     const interval = setInterval(() => void fetchMarket(), 30000);
@@ -205,15 +217,6 @@ export default function DashboardPage() {
       clearInterval(interval);
     };
   }, [fetchMarket]);
-
-  useEffect(() => {
-    const t = setTimeout(() => void pollMt5(), 0);
-    const interval = setInterval(() => void pollMt5(), 3000);
-    return () => {
-      clearTimeout(t);
-      clearInterval(interval);
-    };
-  }, [pollMt5]);
 
   const circuitBreaker = useMemo(() => {
     if (
@@ -225,10 +228,10 @@ export default function DashboardPage() {
         reason: `Daily loss limit breached (${formatMoney(riskState.dailyPnl, riskState.currency)} <= -${formatMoney(riskState.maxDailyLoss, riskState.currency)})`,
       };
     }
-    if (riskState.consecutiveLosses >= riskState.maxConsecutiveLosses) {
+    if (riskState.lossesToday >= 2 || riskState.consecutiveLosses >= riskState.maxConsecutiveLosses) {
       return {
         isLocked: true,
-        reason: `Consecutive SL limit breached (${riskState.consecutiveLosses}/${riskState.maxConsecutiveLosses})`,
+        reason: `Max daily SL limit breached (${Math.max(riskState.lossesToday, riskState.consecutiveLosses)}/2 SL)`,
       };
     }
     if (riskState.tradesToday >= riskState.maxTradesPerDay) {
@@ -269,9 +272,10 @@ export default function DashboardPage() {
   }, [analysis, symbol]);
 
   const positionCalc = useMemo(() => {
+    const rate = riskState.usdToIdr || DEFAULT_USD_TO_IDR;
     const balanceUsd =
       riskState.currency === "IDR"
-        ? riskState.balance / USD_TO_IDR
+        ? riskState.balance / rate
         : riskState.balance;
     const baseCalc = calculateLotSize(balanceUsd, riskPct, slDistance, symbol);
     const riskInCurrency =
@@ -288,15 +292,71 @@ export default function DashboardPage() {
         : baseCalc.lotSize;
 
     return { riskInCurrency, lotSize };
-  }, [riskState.balance, riskState.currency, riskState.accountType, riskPct, slDistance, symbol]);
+  }, [riskState.balance, riskState.currency, riskState.accountType, riskState.usdToIdr, riskPct, slDistance, symbol]);
 
-  const recordTrade = (result: "WIN" | "LOSS") => {
+  const activeSetup = useMemo(() => {
+    if (
+      (riskState.setupStatus === "RUNNING" || riskState.setupStatus === "PARTIAL_BE") &&
+      riskState.lockedSetup
+    ) {
+      return riskState.lockedSetup;
+    }
+    if (!analysis) return null;
+    return {
+      pair: symbol,
+      timeframe,
+      bias: analysis.bias,
+      entry: analysis.entryZone.mid,
+      stopLoss: analysis.stopLoss,
+      tp1: analysis.tp1,
+      tp2: analysis.tp2,
+      tp3: analysis.tp3,
+      lotSize: positionCalc.lotSize,
+    };
+  }, [riskState.setupStatus, riskState.lockedSetup, analysis, symbol, timeframe, positionCalc.lotSize]);
+
+  const handleLockSetup = () => {
+    if (!analysis || circuitBreaker.isLocked) return;
+    const snapshot: LockedSetup = {
+      pair: symbol,
+      timeframe,
+      bias: analysis.bias,
+      entry: analysis.entryZone.mid,
+      stopLoss: analysis.stopLoss,
+      tp1: analysis.tp1,
+      tp2: analysis.tp2,
+      tp3: analysis.tp3,
+      lotSize: positionCalc.lotSize,
+    };
+    updateRiskState((prev) => ({
+      ...prev,
+      setupStatus: "RUNNING",
+      lockedSetup: snapshot,
+    }));
+  };
+
+  const handleUnlockSetup = () => {
+    updateRiskState((prev) => ({
+      ...prev,
+      setupStatus: "SCANNING",
+      lockedSetup: null,
+    }));
+  };
+
+  const handleCloseBreakeven = () => {
+    updateRiskState((prev) => ({
+      ...prev,
+      setupStatus: "SCANNING",
+      lockedSetup: null,
+    }));
+  };
+
+  const recordLossInstant = () => {
     const rawVal = Math.abs(parseFloat(tradeAmount) || 0);
     if (rawVal <= 0) return;
 
-    const signedPnl = result === "WIN" ? rawVal : -rawVal;
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString("id-ID", {
+    const signedPnl = -rawVal;
+    const timeStr = new Date().toLocaleTimeString("id-ID", {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
@@ -305,28 +365,104 @@ export default function DashboardPage() {
     updateRiskState((prev) => {
       const nextBalance = Math.max(0, Math.round((prev.balance + signedPnl) * 100) / 100);
       const nextDailyPnl = Math.round((prev.dailyPnl + signedPnl) * 100) / 100;
-      const nextTrades = prev.tradesToday + 1;
-      const nextConsec = result === "LOSS" ? prev.consecutiveLosses + 1 : 0;
-
       const newRecord: TradeRecord = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         time: timeStr,
-        pair: symbol,
-        result,
+        pair: prev.lockedSetup?.pair || symbol,
+        result: "LOSS",
         pnl: signedPnl,
       };
+      return {
+        ...prev,
+        balance: nextBalance,
+        dailyPnl: nextDailyPnl,
+        tradesToday: prev.tradesToday + 1,
+        lossesToday: prev.lossesToday + 1,
+        consecutiveLosses: prev.consecutiveLosses + 1,
+        setupStatus: "SCANNING",
+        lockedSetup: null,
+        tradeHistory: [newRecord, ...prev.tradeHistory],
+      };
+    });
+    setTradeAmount("");
+  };
+
+  const recordWinChoice = (mode: "TP_FULL" | "PARTIAL") => {
+    const rawVal = Math.abs(parseFloat(tradeAmount) || 0);
+    if (rawVal <= 0) return;
+
+    const timeStr = new Date().toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+    updateRiskState((prev) => {
+      const nextBalance = Math.max(0, Math.round((prev.balance + rawVal) * 100) / 100);
+      const nextDailyPnl = Math.round((prev.dailyPnl + rawVal) * 100) / 100;
+      const newRecord: TradeRecord = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: timeStr,
+        pair: prev.lockedSetup?.pair || symbol,
+        result: mode,
+        pnl: rawVal,
+      };
+
+      if (mode === "TP_FULL") {
+        return {
+          ...prev,
+          balance: nextBalance,
+          dailyPnl: nextDailyPnl,
+          tradesToday: prev.tradesToday + 1,
+          consecutiveLosses: 0,
+          setupStatus: "SCANNING",
+          lockedSetup: null,
+          tradeHistory: [newRecord, ...prev.tradeHistory],
+        };
+      }
 
       return {
         ...prev,
         balance: nextBalance,
         dailyPnl: nextDailyPnl,
-        tradesToday: nextTrades,
-        consecutiveLosses: nextConsec,
+        setupStatus: "PARTIAL_BE",
         tradeHistory: [newRecord, ...prev.tradeHistory],
       };
     });
 
     setTradeAmount("");
+    setWinModalOpen(false);
+  };
+
+  const handleBalanceAdjustment = () => {
+    const rawVal = parseFloat(adjAmount);
+    if (Number.isNaN(rawVal) || rawVal === 0) return;
+    const signedAmt = adjType === "Withdraw" ? -Math.abs(rawVal) : rawVal;
+    const timeStr = new Date().toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+    updateRiskState((prev) => {
+      const nextBalance = Math.max(0, Math.round((prev.balance + signedAmt) * 100) / 100);
+      const newRecord: TradeRecord = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: timeStr,
+        pair: adjType.toUpperCase(),
+        result: "ADJ",
+        pnl: signedAmt,
+        note: adjType,
+      };
+      return {
+        ...prev,
+        balance: nextBalance,
+        tradeHistory: [newRecord, ...prev.tradeHistory],
+      };
+    });
+
+    setAdjAmount("");
+    setAdjOpen(false);
   };
 
   const resetDaily = () => {
@@ -334,7 +470,10 @@ export default function DashboardPage() {
       ...prev,
       dailyPnl: 0,
       tradesToday: 0,
+      lossesToday: 0,
       consecutiveLosses: 0,
+      setupStatus: "SCANNING",
+      lockedSetup: null,
       tradeHistory: [],
     }));
   };
@@ -377,7 +516,7 @@ export default function DashboardPage() {
               TradeCopilot AI
             </span>
             <span className="hidden text-xs text-slate-400 md:inline">
-              • {mt5Connected ? "MT5 Local Live" : "Browser LocalStorage"}
+              • Local Storage
             </span>
             {analysis && (
               <span
@@ -475,12 +614,20 @@ export default function DashboardPage() {
               <p className="text-[11px] uppercase tracking-wider text-slate-400">
                 Balance ({riskState.accountType})
               </p>
-              <button
-                onClick={openSettingsModal}
-                className="text-[10px] font-semibold text-sky-400 hover:underline"
-              >
-                Edit
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setAdjOpen(true)}
+                  className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  + Adj / Cashback
+                </button>
+                <button
+                  onClick={openSettingsModal}
+                  className="text-[10px] font-semibold text-sky-400 hover:underline"
+                >
+                  Edit
+                </button>
+              </div>
             </div>
             <p className="mt-0.5 text-lg font-bold text-white">
               {formatMoney(riskState.balance, riskState.currency)}
@@ -548,16 +695,16 @@ export default function DashboardPage() {
               />
               <div className="grid grid-cols-2 gap-1.5">
                 <button
-                  onClick={() => recordTrade("WIN")}
+                  onClick={() => setWinModalOpen(true)}
                   disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
-                  className="rounded-md bg-emerald-500/20 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-40"
+                  className="rounded-md bg-emerald-500/20 py-2 text-xs font-bold text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-40"
                 >
                   Record Win
                 </button>
                 <button
-                  onClick={() => recordTrade("LOSS")}
+                  onClick={recordLossInstant}
                   disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
-                  className="rounded-md bg-red-500/20 py-1 text-[11px] font-bold text-red-400 hover:bg-red-500/30 disabled:opacity-40"
+                  className="rounded-md bg-red-500/20 py-2 text-xs font-bold text-red-400 hover:bg-red-500/30 disabled:opacity-40"
                 >
                   Record Loss
                 </button>
@@ -581,63 +728,164 @@ export default function DashboardPage() {
                   </span>
                 )}
               </div>
-              <TradingChart candles={candles} analysis={analysis} />
+              <TradingChart
+                candles={candles}
+                analysis={analysis}
+                lockedSetup={
+                  riskState.setupStatus !== "SCANNING"
+                    ? riskState.lockedSetup
+                    : null
+                }
+              />
             </div>
 
+            {/* PARTIAL_BE Warning Banner */}
+            {riskState.setupStatus === "PARTIAL_BE" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/60 bg-amber-500/15 px-4 py-3 text-amber-200">
+                <span className="text-xs font-extrabold tracking-wide">
+                  POSISI RUNNING — GESER SL KE ENTRY (BE)
+                </span>
+                <button
+                  onClick={handleCloseBreakeven}
+                  className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  Tutup BE (0)
+                </button>
+              </div>
+            )}
+
             {/* Active Trade Setup & Execution Plan */}
-            {analysis && (
+            {activeSetup && (
               <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
-                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
-                    <Target className="h-3.5 w-3.5 text-emerald-400" />
-                    Active Trade Setup &amp; Execution Plan
-                  </h2>
-                  <button
-                    onClick={() => {
-                      const orderType =
-                        analysis.bias === "BUY"
-                          ? "BUY LIMIT"
-                          : analysis.bias === "SELL"
-                          ? "SELL LIMIT"
-                          : "WAIT";
-                      const slDist = Math.abs(
-                        analysis.entryZone.mid - analysis.stopLoss
-                      );
-                      const pips = symbol.includes("JPY")
-                        ? (slDist * 100).toFixed(1)
-                        : symbol.includes("XAU")
-                        ? (slDist * 10).toFixed(1)
-                        : (slDist * 10000).toFixed(1);
-                      const text = [
-                        `${symbol} (${timeframe}) | ${orderType}`,
-                        `Entry: ${analysis.entryZone.mid.toFixed(2)}`,
-                        `SL: ${analysis.stopLoss.toFixed(2)} (${pips} pips)`,
-                        `TP1 (1:1.5 BE): ${analysis.tp1.toFixed(2)}`,
-                        `TP2 (1:3.0): ${analysis.tp2.toFixed(2)}`,
-                        `TP3 (1:4.5): ${analysis.tp3.toFixed(2)}`,
-                        `Lot: ${positionCalc.lotSize.toFixed(2)}`,
-                      ].join("\n");
-                      navigator.clipboard?.writeText(text);
-                      setCopiedSetup(true);
-                      setTimeout(() => setCopiedSetup(false), 2000);
-                    }}
-                    className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-300"
-                  >
-                    {copiedSetup ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        Copied
-                      </>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                      <Target className="h-3.5 w-3.5 text-emerald-400" />
+                      Active Trade Setup &amp; Execution Plan
+                    </h2>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        riskState.setupStatus === "SCANNING"
+                          ? "bg-slate-800 text-slate-400"
+                          : riskState.setupStatus === "PARTIAL_BE"
+                          ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                          : "bg-sky-500/20 text-sky-300 border border-sky-500/40"
+                      }`}
+                    >
+                      {riskState.setupStatus}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {riskState.setupStatus === "SCANNING" ? (
+                      <button
+                        onClick={handleLockSetup}
+                        disabled={circuitBreaker.isLocked || activeSetup.bias === "WAIT"}
+                        className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Lock / Ambil Setup
+                      </button>
                     ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy Setup
-                      </>
+                      <button
+                        onClick={handleUnlockSetup}
+                        className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 transition hover:bg-rose-500/25"
+                      >
+                        Batal / Unlock
+                      </button>
                     )}
-                  </button>
+
+                    <button
+                      onClick={() => {
+                        const orderType =
+                          activeSetup.bias === "BUY"
+                            ? "BUY LIMIT"
+                            : activeSetup.bias === "SELL"
+                            ? "SELL LIMIT"
+                            : "WAIT";
+                        const slDist = Math.abs(
+                          activeSetup.entry - activeSetup.stopLoss
+                        );
+                        const pips = activeSetup.pair.includes("JPY")
+                          ? (slDist * 100).toFixed(1)
+                          : activeSetup.pair.includes("XAU")
+                          ? (slDist * 10).toFixed(1)
+                          : (slDist * 10000).toFixed(1);
+                        const text = [
+                          `${activeSetup.pair} (${activeSetup.timeframe}) | ${orderType}`,
+                          `Entry: ${activeSetup.entry.toFixed(2)}`,
+                          `SL: ${activeSetup.stopLoss.toFixed(2)} (${pips} pips)`,
+                          `TP1 (1:1.5 BE): ${activeSetup.tp1.toFixed(2)}`,
+                          `TP2 (1:3.0): ${activeSetup.tp2.toFixed(2)}`,
+                          `TP3 (1:4.5): ${activeSetup.tp3.toFixed(2)}`,
+                          `Lot: ${activeSetup.lotSize.toFixed(2)}`,
+                        ].join("\n");
+                        navigator.clipboard?.writeText(text);
+                        setCopiedSetup(true);
+                        setTimeout(() => setCopiedSetup(false), 2000);
+                      }}
+                      className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-300"
+                    >
+                      {copiedSetup ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy Setup
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Mobile Compact Grid */}
+                <div className="grid grid-cols-2 gap-2 md:hidden">
+                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                    <p className="text-[10px] uppercase text-slate-400">Order Type</p>
+                    <p className="mt-0.5 text-xs font-bold text-slate-100">
+                      {activeSetup.bias === "BUY"
+                        ? "BUY LIMIT"
+                        : activeSetup.bias === "SELL"
+                        ? "SELL LIMIT"
+                        : "WAIT"}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                    <p className="text-[10px] uppercase text-slate-400">Lot Size</p>
+                    <p className="mt-0.5 font-mono text-xs font-bold text-sky-300">
+                      {activeSetup.lotSize.toFixed(2)} lot
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                    <p className="text-[10px] uppercase text-slate-400">Entry Price</p>
+                    <p className="mt-0.5 font-mono text-xs font-bold text-white">
+                      {activeSetup.entry.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                    <p className="text-[10px] uppercase text-slate-400">Stop Loss</p>
+                    <p className="mt-0.5 font-mono text-xs font-bold text-rose-400">
+                      {activeSetup.stopLoss.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                    <p className="text-[10px] uppercase text-slate-400">TP1 (BE)</p>
+                    <p className="mt-0.5 font-mono text-xs font-bold text-emerald-400">
+                      {activeSetup.tp1.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#090d16] p-2.5">
+                    <p className="text-[10px] uppercase text-slate-400">TP2 / TP3</p>
+                    <p className="mt-0.5 font-mono text-xs font-bold text-emerald-300">
+                      {activeSetup.tp2.toFixed(2)} / {activeSetup.tp3.toFixed(2)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden overflow-x-auto md:block">
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-800 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -655,34 +903,34 @@ export default function DashboardPage() {
                         <td className="py-2.5 pr-3">
                           <span
                             className={`inline-flex rounded px-2 py-0.5 text-[11px] font-bold ${
-                              analysis.bias === "BUY"
+                              activeSetup.bias === "BUY"
                                 ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
-                                : analysis.bias === "SELL"
+                                : activeSetup.bias === "SELL"
                                 ? "bg-rose-500/20 text-rose-400 border border-rose-500/40"
                                 : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
                             }`}
                           >
-                            {analysis.bias === "BUY"
+                            {activeSetup.bias === "BUY"
                               ? "BUY LIMIT"
-                              : analysis.bias === "SELL"
+                              : activeSetup.bias === "SELL"
                               ? "SELL LIMIT"
                               : "WAIT"}
                           </span>
                         </td>
                         <td className="py-2.5 pr-3 font-semibold text-slate-100">
-                          {analysis.entryZone.mid.toFixed(2)}
+                          {activeSetup.entry.toFixed(2)}
                         </td>
                         <td className="py-2.5 pr-3 text-rose-400">
-                          {analysis.stopLoss.toFixed(2)}{" "}
+                          {activeSetup.stopLoss.toFixed(2)}{" "}
                           <span className="text-[10px] text-slate-400">
                             (
                             {(() => {
                               const d = Math.abs(
-                                analysis.entryZone.mid - analysis.stopLoss
+                                activeSetup.entry - activeSetup.stopLoss
                               );
-                              return symbol.includes("JPY")
+                              return activeSetup.pair.includes("JPY")
                                 ? (d * 100).toFixed(1)
-                                : symbol.includes("XAU")
+                                : activeSetup.pair.includes("XAU")
                                 ? (d * 10).toFixed(1)
                                 : (d * 10000).toFixed(1);
                             })()}{" "}
@@ -690,16 +938,16 @@ export default function DashboardPage() {
                           </span>
                         </td>
                         <td className="py-2.5 pr-3 text-emerald-400">
-                          {analysis.tp1.toFixed(2)}
+                          {activeSetup.tp1.toFixed(2)}
                         </td>
                         <td className="py-2.5 pr-3 text-emerald-400">
-                          {analysis.tp2.toFixed(2)}
+                          {activeSetup.tp2.toFixed(2)}
                         </td>
                         <td className="py-2.5 pr-3 text-emerald-300">
-                          {analysis.tp3.toFixed(2)}
+                          {activeSetup.tp3.toFixed(2)}
                         </td>
                         <td className="py-2.5 font-bold text-sky-300">
-                          {positionCalc.lotSize.toFixed(2)} lot
+                          {activeSetup.lotSize.toFixed(2)} lot
                         </td>
                       </tr>
                     </tbody>
@@ -1011,6 +1259,20 @@ export default function DashboardPage() {
                   className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                 />
               </div>
+
+              <div>
+                <label className="mb-1 block text-slate-300">
+                  Kurs USD ke IDR (Exness)
+                </label>
+                <input
+                  type="number"
+                  min="1000"
+                  step="1"
+                  value={draftUsdToIdr}
+                  onChange={(e) => setDraftUsdToIdr(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                />
+              </div>
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -1025,6 +1287,96 @@ export default function DashboardPage() {
                 className="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
               >
                 Simpan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Win Confirmation Popup (TP FULL vs PARTIAL TP) */}
+      {winModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-white">Konfirmasi Profit Trade</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Nominal:{" "}
+              <span className="font-bold text-emerald-400">
+                {formatMoney(Math.abs(parseFloat(tradeAmount) || 0), riskState.currency)}
+              </span>
+            </p>
+            <div className="mt-4 space-y-2.5">
+              <button
+                onClick={() => recordWinChoice("TP_FULL")}
+                className="w-full rounded-xl bg-emerald-600 py-3.5 text-sm font-bold text-white transition hover:bg-emerald-500"
+              >
+                TP FULL (Posisi Kelar)
+              </button>
+              <button
+                onClick={() => recordWinChoice("PARTIAL")}
+                className="w-full rounded-xl border border-amber-500/50 bg-amber-500/20 py-3.5 text-sm font-bold text-amber-300 transition hover:bg-amber-500/30"
+              >
+                PARTIAL TP (Ambil Sikit / Running)
+              </button>
+              <button
+                onClick={() => setWinModalOpen(false)}
+                className="w-full rounded-xl border border-slate-700 py-2.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Balance Adjustment / Cashback Modal */}
+      {adjOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-white">Adjustment / Cashback</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Hanya mengubah saldo tanpa memengaruhi Daily PnL, jumlah trade, atau win rate.
+            </p>
+            <div className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block text-slate-300">Keterangan</label>
+                <select
+                  value={adjType}
+                  onChange={(e) =>
+                    setAdjType(e.target.value as "Cashback" | "Deposit" | "Withdraw")
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                >
+                  <option value="Cashback">Cashback</option>
+                  <option value="Deposit">Deposit</option>
+                  <option value="Withdraw">Withdraw</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-slate-300">
+                  Nominal ({riskState.currency})
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Contoh: 50000"
+                  value={adjAmount}
+                  onChange={(e) => setAdjAmount(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setAdjOpen(false)}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                onClick={handleBalanceAdjustment}
+                className="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                Simpan Adj
               </button>
             </div>
           </div>
