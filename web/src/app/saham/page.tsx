@@ -276,7 +276,7 @@ export default function IdxScreenerPage() {
         </div>
 
         {/* Full-Width Screener Watchlist */}
-        <div className="rounded-[4px] border border-white/[0.07] border-t-white/[0.12] bg-[#12161F]/90 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-md">
+        <div className="glow-card rounded-[4px] border border-white/[0.07] border-t-white/[0.12] bg-[#12161F]/90 backdrop-blur-md">
           {loading && stocks.length === 0 ? (
             <div className="py-16 text-center font-mono text-xs text-zinc-400">
               MEMUAT DATA MULTI-PILAR IDX...
@@ -306,12 +306,18 @@ export default function IdxScreenerPage() {
                       <tr
                         key={s.ticker}
                         onClick={() => setSelectedStock(s)}
-                        className="cursor-pointer transition hover:bg-[#1C2128]"
+                        className="cursor-pointer transition-all duration-150 hover:border-l-2 hover:border-l-cyan-400 hover:bg-gradient-to-r hover:from-cyan-500/[0.07] hover:to-transparent"
                       >
                         <td className="px-4 py-3">
                           <div className="font-bold text-[#E6EDF3]">{s.code}</div>
                           <div className="text-[10px] text-zinc-400">
                             Score {s.convictionScore}/100
+                          </div>
+                          <div className="mt-1 h-1 w-16 overflow-hidden rounded-full bg-zinc-800">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-400"
+                              style={{ width: `${s.convictionScore}%` }}
+                            />
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -363,7 +369,7 @@ export default function IdxScreenerPage() {
                           <span
                             className={`inline-block rounded-[4px] px-2 py-0.5 text-[10px] font-bold ${
                               s.signal.startsWith("STRONG BUY")
-                                ? "bg-emerald-500/20 text-emerald-300"
+                                ? "active-signal-beam border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
                                 : s.signal.startsWith("BUY ON WEAKNESS")
                                 ? "bg-sky-500/20 text-sky-300"
                                 : s.signal.startsWith("SPECULATIVE")
@@ -441,10 +447,10 @@ export default function IdxScreenerPage() {
 
       {/* On-Demand Slide-Over Detail Modal */}
       {selectedStock && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm md:p-4">
-          <div className="flex h-full w-full max-w-5xl flex-col overflow-y-auto border-[#2A2F3A] bg-[#0F1218] p-4 md:h-auto md:max-h-[92vh] md:rounded-[4px] md:border">
-            {/* Modal Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A2F3A] pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-xl md:p-4">
+          <div className="modal-pop flex h-full w-full max-w-5xl flex-col overflow-y-auto border-[#2A2F3A] bg-[#0F1218] md:h-auto md:max-h-[92vh] md:rounded-[4px] md:border">
+            {/* Sticky Modal Header */}
+            <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0D1117]/90 px-4 py-3 backdrop-blur-xl">
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => setSelectedStock(null)}
@@ -471,6 +477,7 @@ export default function IdxScreenerPage() {
             </div>
 
             {/* Key Levels Bar */}
+            <div className="px-4 pb-4">
             <div className="mt-3 grid grid-cols-5 gap-2 font-mono tabular-nums text-xs">
               <div className="rounded-[4px] border border-[#2A2F3A] bg-[#161B22] p-2.5 text-center">
                 <div className="text-[10px] text-zinc-400">AREA BELI</div>
@@ -613,6 +620,7 @@ export default function IdxScreenerPage() {
                 ))}
               </div>
             )}
+            </div>
           </div>
         </div>
       )}

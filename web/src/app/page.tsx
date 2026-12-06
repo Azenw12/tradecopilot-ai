@@ -737,10 +737,10 @@ export default function DashboardPage() {
             </button>
 
             <div
-              className={`flex items-center gap-1 border px-2.5 py-1 font-mono text-[11px] font-bold ${
+              className={`flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[11px] font-bold ${
                 circuitBreaker.isLocked
                   ? "border-rose-500/60 bg-rose-600 text-white"
-                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.2)]"
               }`}
             >
               {circuitBreaker.isLocked ? (
@@ -750,7 +750,10 @@ export default function DashboardPage() {
                 </>
               ) : (
                 <>
-                  <ShieldCheck className="h-3 w-3" />
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+                  </span>
                   SAFE TO TRADE
                 </>
               )}
@@ -780,7 +783,7 @@ export default function DashboardPage() {
                 </button>
               </div>
             </div>
-            <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-white">
+            <p className="mt-0.5 bg-gradient-to-r from-white via-zinc-100 to-zinc-400 bg-clip-text font-mono tabular-nums text-base font-bold text-transparent">
               {formatMoney(riskState.balance, riskState.currency)}
             </p>
           </div>
@@ -805,10 +808,18 @@ export default function DashboardPage() {
                 / {riskState.maxTradesPerDay}
               </span>
             </p>
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className="h-full rounded-full bg-sky-400 transition-all"
+                style={{
+                  width: `${Math.min(100, (riskState.tradesToday / riskState.maxTradesPerDay) * 100)}%`,
+                }}
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-between bg-[#161B22] p-3">
-            <div>
+            <div className="flex-1 pr-2">
               <p className="text-[10px] uppercase tracking-wider text-zinc-400">Consec SL</p>
               <p
                 className={`mt-0.5 font-mono tabular-nums text-base font-bold ${
@@ -819,6 +830,14 @@ export default function DashboardPage() {
               >
                 {riskState.consecutiveLosses} / {riskState.maxConsecutiveLosses}
               </p>
+              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full rounded-full bg-rose-500 transition-all"
+                  style={{
+                    width: `${Math.min(100, (riskState.consecutiveLosses / riskState.maxConsecutiveLosses) * 100)}%`,
+                  }}
+                />
+              </div>
             </div>
             <button
               onClick={resetDaily}
@@ -847,7 +866,7 @@ export default function DashboardPage() {
               <button
                 onClick={() => setWinModalOpen(true)}
                 disabled={!tradeAmount || parseFloat(tradeAmount) <= 0}
-                className="bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-40"
+                className="btn-shine bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:bg-emerald-500/30 disabled:opacity-40"
               >
                 Win
               </button>
