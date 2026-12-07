@@ -466,7 +466,10 @@ export function analyzeMarket(
 
   const confluenceCount = Object.values(checklist).filter(Boolean).length;
   const rawConfidence = Math.max(bullScore, bearScore, 15);
-  const confidence = Math.max(0, Math.min(98, rawConfidence));
+  const uncappedConfidence = Math.max(0, Math.min(98, rawConfidence));
+  const confidence = activeKillzone
+    ? uncappedConfidence
+    : Math.min(65, uncappedConfidence);
 
   const trend: "BULLISH" | "BEARISH" | "RANGING" = !adxValid
     ? "RANGING"
@@ -494,12 +497,12 @@ export function analyzeMarket(
     ((lastCandle.close < lastCandle.open && lastCandle.close < ema20) ||
       upperWick > body * 1.2);
 
-  // Strict Gate: require >= 4 of 6 confluences AND >= 70% confidence AND candle confirmation; force WAIT on weekend or Dead Zone
+  // Strict Gate: require activeKillzone AND >= 4 of 6 confluences AND >= 70% confidence AND candle confirmation
   let bias: "BUY" | "SELL" | "WAIT" = "WAIT";
   if (session === "DEAD_ZONE_LOCKED") {
     reasons.unshift("DEAD ZONE WIB — Market Choppy / Spread Lebar. Dilarang Entry.");
   } else if (
-    session !== "MARKET CLOSED (WEEKEND)" &&
+    activeKillzone &&
     confluenceCount >= 4 &&
     confidence >= 70
   ) {

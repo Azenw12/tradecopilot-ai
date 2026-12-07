@@ -49,6 +49,7 @@ interface LockedSetup {
   lockedAt: string;
   lockedAtTs: number;
   entryTouched: boolean;
+  isFilled: boolean;
 }
 
 interface TradeRecord {
@@ -407,6 +408,7 @@ export default function DashboardPage() {
       lockedAt: "",
       lockedAtTs: 0,
       entryTouched: false,
+      isFilled: false,
     };
   }, [riskState.setupStatus, riskState.lockedSetup, analysis, symbol, timeframe, positionCalc.lotSize]);
 
@@ -447,6 +449,7 @@ export default function DashboardPage() {
           lockedAt: nowStr,
           lockedAtTs: Date.now(),
           entryTouched: false,
+          isFilled: false,
         };
         updateRiskState((prev) => ({
           ...prev,
@@ -484,10 +487,22 @@ export default function DashboardPage() {
     const last = candles[candles.length - 1];
     const currentPx = livePrice ?? last.close;
     const isBuy = locked.bias === "BUY";
-    const touchedNow = isBuy
-      ? Math.min(last.low, currentPx) <= locked.entry
-      : Math.max(last.high, currentPx) >= locked.entry;
-    const entryTouched = locked.entryTouched || touchedNow;
+
+    // Must be filled at entry price before checking TP/SL
+    if (!locked.isFilled) {
+      const filledNow = isBuy
+        ? Math.min(last.low, currentPx) <= locked.entry
+        : Math.max(last.high, currentPx) >= locked.entry;
+      if (filledNow) {
+        updateRiskState((prev) => ({
+          ...prev,
+          lockedSetup: prev.lockedSetup
+            ? { ...prev.lockedSetup, isFilled: true, entryTouched: true }
+            : null,
+        }));
+      }
+      return;
+    }
 
     const hitTp = isBuy
       ? Math.max(last.high, currentPx) >= locked.tp1
@@ -496,7 +511,7 @@ export default function DashboardPage() {
       ? Math.min(last.low, currentPx) <= locked.stopLoss
       : Math.max(last.high, currentPx) >= locked.stopLoss;
 
-    if (entryTouched && hitSl) {
+    if (hitSl) {
       handledSetupIdRef.current = setupKey;
       lastClosedSetupKeyRef.current = setupKey;
       setAutoNotice("SL HIT — Setup dibuka kembali ke SCANNING.");
@@ -519,15 +534,6 @@ export default function DashboardPage() {
       }));
       return;
     }
-
-    if (touchedNow && !locked.entryTouched) {
-      updateRiskState((prev) => ({
-        ...prev,
-        lockedSetup: prev.lockedSetup
-          ? { ...prev.lockedSetup, entryTouched: true }
-          : null,
-      }));
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     livePrice,
@@ -535,6 +541,7 @@ export default function DashboardPage() {
     riskState.lockedSetup?.entry,
     riskState.lockedSetup?.stopLoss,
     riskState.lockedSetup?.tp1,
+    riskState.lockedSetup?.isFilled,
     riskState.setupStatus,
     analysis?.bias,
     analysis?.session,
@@ -1052,7 +1059,9 @@ export default function DashboardPage() {
                     >
                       {riskState.setupStatus === "SCANNING"
                         ? "SCANNING"
-                        : "SETUP TERKUNCI — MENUNGGU EKSEKUSI / TP"}
+                        : riskState.lockedSetup?.isFilled
+                        ? "ACTIVE / IN TRADE"
+                        : "PENDING ENTRY"}
                     </span>
                   </div>
 
