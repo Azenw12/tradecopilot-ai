@@ -125,6 +125,7 @@ export default function DashboardPage() {
   const [candles, setCandles] = useState<Candle[]>([]);
   const [analysis, setAnalysis] = useState<SmcAnalysis | null>(null);
   const [dataSource, setDataSource] = useState<string>("");
+  const [marketError, setMarketError] = useState<string | null>(null);
   const [loadingMarket, setLoadingMarket] = useState(false);
 
   const [riskState, setRiskState] = useState<LocalRiskState>(DEFAULT_RISK_STATE);
@@ -239,6 +240,8 @@ export default function DashboardPage() {
 
   const fetchMarket = useCallback(async () => {
     setLoadingMarket(true);
+    setMarketError(null);
+    const lsKey = `tradecopilot_last_market_${symbol}_${timeframe}`;
     try {
       const res = await fetch(`/api/market-data?symbol=${symbol}&timeframe=${timeframe}`);
       const data = await res.json();
@@ -249,28 +252,40 @@ export default function DashboardPage() {
         if (data.candles?.length > 0) {
           setLivePrice(data.candles[data.candles.length - 1].close);
         }
+        try {
+          localStorage.setItem(
+            lsKey,
+            JSON.stringify({
+              candles: data.candles,
+              analysis: data.analysis,
+              source: data.source,
+            })
+          );
+        } catch {
+          // ignore storage quota
+        }
+      } else {
+        setMarketError(data.error || "API Limit — coba refresh 30 detik lagi");
+        try {
+          const saved = localStorage.getItem(lsKey);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed.candles?.length > 0) {
+              setCandles(parsed.candles);
+              setAnalysis(parsed.analysis);
+              setDataSource("local_fallback");
+            }
+          }
+        } catch {
+          // ignore
+        }
       }
+    } catch {
+      setMarketError("API Limit — coba refresh 30 detik lagi");
     } finally {
       setLoadingMarket(false);
     }
   }, [symbol, timeframe]);
-
-  // Lightweight live price polling for accurate TP/SL checking
-  useEffect(() => {
-    const pollPrice = async () => {
-      try {
-        const res = await fetch(`/api/price?symbol=${symbol}`);
-        const data = await res.json();
-        if (data.ok && typeof data.price === "number") {
-          setLivePrice(data.price);
-        }
-      } catch {
-        // ignore transient errors
-      }
-    };
-    const interval = setInterval(() => void pollPrice(), 15000);
-    return () => clearInterval(interval);
-  }, [symbol]);
 
   // Live countdown timer to 00:00 WIB tomorrow for Hard Lockout Overlay
   useEffect(() => {
@@ -307,12 +322,13 @@ export default function DashboardPage() {
           lastResetDate: todayWib,
         };
       });
-    }, 30000);
+    }, 60000);
     return () => {
       clearTimeout(t);
       clearInterval(interval);
     };
-  }, [fetchMarket, updateRiskState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, timeframe]);
 
   const circuitBreaker = useMemo(() => {
     if (
@@ -976,7 +992,12 @@ export default function DashboardPage() {
             <div className="min-h-[520px] rounded-lg border border-cyan-500/25 bg-gradient-to-b from-[#131926]/90 to-[#0B0F17]/95 p-3 shadow-[0_0_40px_rgba(6,182,212,0.08)] backdrop-blur-md">
               <div className="mb-2 flex items-center justify-between text-xs text-zinc-400">
                 <span className="font-mono">
-                  {symbol} • {timeframe} • {dataSource || "loading..."}
+                  {symbol} • {timeframe} •{" "}
+                  {marketError ? (
+                    <span className="text-amber-400">{marketError}</span>
+                  ) : (
+                    dataSource || (loadingMarket ? "loading..." : "ready")
+                  )}
                 </span>
                 {analysis && (
                   <span>
