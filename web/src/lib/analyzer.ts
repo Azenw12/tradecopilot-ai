@@ -186,7 +186,7 @@ function detectLiquiditySweep(
   swings: LiquidityLevel[]
 ): LiquiditySweep | null {
   if (candles.length < 10 || swings.length === 0) return null;
-  const recentCandles = candles.slice(-8);
+  const recentCandles = candles.slice(-10);
 
   for (let i = recentCandles.length - 1; i >= 0; i--) {
     const c = recentCandles[i];
@@ -589,8 +589,8 @@ export function analyzeMarket(
       : Math.min(maxSlDist, Math.max(0.1, Math.abs(entryMid - rawStopLoss)));
   const stopLoss = isSell ? entryMid + riskDist : entryMid - riskDist;
   const tp1 = isSell ? entryMid - riskDist : entryMid + riskDist;
-  const tp2 = isSell ? entryMid - riskDist * 2.0 : entryMid + riskDist * 2.0;
-  const tp3 = isSell ? entryMid - riskDist * 3.0 : entryMid + riskDist * 3.0;
+  const tp2 = isSell ? entryMid - riskDist * 3.0 : entryMid + riskDist * 3.0;
+  const tp3 = isSell ? entryMid - riskDist * 4.0 : entryMid + riskDist * 4.0;
 
   return {
     symbol,
@@ -647,7 +647,7 @@ export interface BacktestTrade {
   timeWib: string;
   bias: "BUY" | "SELL";
   entry: number;
-  result: "WIN" | "LOSS";
+  result: "WIN" | "LOSS" | "BE";
   pips: number;
 }
 
@@ -655,6 +655,7 @@ export interface SmcBacktestResult {
   totalSignals: number;
   wins: number;
   losses: number;
+  bes: number;
   winratePct: number;
   netPips: number;
   netProfitIdr: number;
@@ -663,7 +664,7 @@ export interface SmcBacktestResult {
 
 /**
  * Backtest SMC algorithm on historical candles:
- * - Fixed 0.01 lot, fixed 30 pips ($3.00) TP, fixed 30 pips ($3.00) SL
+ * - Fixed 0.01 lot, fixed 30 pips ($3.00) SL, TP1 +30 pips (BE trigger), TP2 +90 pips (1:3 RR)
  * - Single position (no layering)
  * - Respects outside Dead Zone WIB hours using each candle's timestamp
  */
@@ -677,6 +678,7 @@ export function runSmcBacktest(
       totalSignals: 0,
       wins: 0,
       losses: 0,
+      bes: 0,
       winratePct: 0,
       netPips: 0,
       netProfitIdr: 0,
@@ -686,12 +688,15 @@ export function runSmcBacktest(
 
   let wins = 0;
   let losses = 0;
+  let bes = 0;
   let inTrade = false;
   let tradeBias: "BUY" | "SELL" = "BUY";
   let entry = 0;
   let sl = 0;
-  let tp = 0;
+  let tp1 = 0;
+  let tp2 = 0;
   let touchedEntry = false;
+  let beTriggered = false;
   let entryTimeWib = "";
   const trades: BacktestTrade[] = [];
 
@@ -704,29 +709,47 @@ export function runSmcBacktest(
         if (hitEntry) touchedEntry = true;
       }
       if (touchedEntry) {
-        const hitSl = tradeBias === "BUY" ? c.low <= sl : c.high >= sl;
-        const hitTp = tradeBias === "BUY" ? c.high >= tp : c.low <= tp;
-        if (hitSl) {
-          losses++;
-          trades.push({
-            timeWib: entryTimeWib,
-            bias: tradeBias,
-            entry,
-            result: "LOSS",
-            pips: -30,
-          });
-          inTrade = false;
-          continue;
+        if (!beTriggered) {
+          const hitTp1 = tradeBias === "BUY" ? c.high >= tp1 : c.low <= tp1;
+          if (hitTp1) {
+            beTriggered = true;
+            sl = entry;
+          }
         }
-        if (hitTp) {
+        const hitTp2 = tradeBias === "BUY" ? c.high >= tp2 : c.low <= tp2;
+        if (hitTp2) {
           wins++;
           trades.push({
             timeWib: entryTimeWib,
             bias: tradeBias,
             entry,
             result: "WIN",
-            pips: 30,
+            pips: 90,
           });
+          inTrade = false;
+          continue;
+        }
+        const hitSl = tradeBias === "BUY" ? c.low <= sl : c.high >= sl;
+        if (hitSl) {
+          if (beTriggered) {
+            bes++;
+            trades.push({
+              timeWib: entryTimeWib,
+              bias: tradeBias,
+              entry,
+              result: "BE",
+              pips: 0,
+            });
+          } else {
+            losses++;
+            trades.push({
+              timeWib: entryTimeWib,
+              bias: tradeBias,
+              entry,
+              result: "LOSS",
+              pips: -30,
+            });
+          }
           inTrade = false;
           continue;
         }
@@ -748,8 +771,10 @@ export function runSmcBacktest(
       tradeBias = res.bias;
       entry = res.entryZone.mid;
       sl = res.stopLoss;
-      tp = res.tp1;
+      tp1 = res.tp1;
+      tp2 = res.tp2;
       touchedEntry = false;
+      beTriggered = false;
       entryTimeWib = candleDate.toLocaleString("id-ID", {
         timeZone: "Asia/Jakarta",
         month: "2-digit",
@@ -760,16 +785,17 @@ export function runSmcBacktest(
     }
   }
 
-  const totalSignals = wins + losses;
+  const totalSignals = wins + losses + bes;
   const winratePct =
     totalSignals > 0 ? Math.round((wins / totalSignals) * 1000) / 10 : 0;
-  const netPips = (wins - losses) * 30;
-  const netProfitIdr = (wins - losses) * 55100;
+  const netPips = wins * 90 - losses * 30;
+  const netProfitIdr = wins * 165300 - losses * 55100;
 
   return {
     totalSignals,
     wins,
     losses,
+    bes,
     winratePct,
     netPips,
     netProfitIdr,

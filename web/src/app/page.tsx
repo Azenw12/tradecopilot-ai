@@ -1144,9 +1144,14 @@ export default function DashboardPage() {
                     </p>
                   </div>
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
-                    <p className="text-[10px] uppercase text-slate-400">TP2 / TP3</p>
+                    <p className="text-[10px] uppercase text-slate-400">TP2 (1:3) / TP3</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-emerald-300">
-                      {activeSetup.tp2.toFixed(2)} / {activeSetup.tp3.toFixed(2)}
+                      {riskState.setupStatus === "SCANNING" ||
+                      analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      activeSetup.bias === "WAIT" ||
+                      auditorVerdict === "NO-GO"
+                        ? "-- / --"
+                        : `${activeSetup.tp2.toFixed(2)} / ${activeSetup.tp3.toFixed(2)}`}
                     </p>
                   </div>
                 </div>
@@ -1328,7 +1333,8 @@ export default function DashboardPage() {
                       <p className="font-semibold text-sky-400">
                         {riskState.setupStatus === "SCANNING" ||
                         analysis.session === "DEAD_ZONE_LOCKED" ||
-                        analysis.bias === "WAIT"
+                        analysis.bias === "WAIT" ||
+                        auditorVerdict === "NO-GO"
                           ? "--"
                           : analysis.entryZone.mid.toFixed(2)}
                       </p>
@@ -1340,7 +1346,8 @@ export default function DashboardPage() {
                       <p className="font-semibold text-red-400">
                         {riskState.setupStatus === "SCANNING" ||
                         analysis.session === "DEAD_ZONE_LOCKED" ||
-                        analysis.bias === "WAIT"
+                        analysis.bias === "WAIT" ||
+                        auditorVerdict === "NO-GO"
                           ? "--"
                           : analysis.stopLoss.toFixed(2)}
                       </p>
@@ -1352,7 +1359,8 @@ export default function DashboardPage() {
                       <p className="font-semibold text-emerald-400">
                         {riskState.setupStatus === "SCANNING" ||
                         analysis.session === "DEAD_ZONE_LOCKED" ||
-                        analysis.bias === "WAIT"
+                        analysis.bias === "WAIT" ||
+                        auditorVerdict === "NO-GO"
                           ? "-- / -- / --"
                           : `${analysis.tp1.toFixed(2)} / ${analysis.tp2.toFixed(2)} / ${analysis.tp3.toFixed(2)}`}
                       </p>
@@ -1682,7 +1690,7 @@ export default function DashboardPage() {
               </button>
             </div>
             <p className="mt-2 text-[11px] text-zinc-400">
-              Simulasi 300 candle historis (Timezone WIB) — Fixed 0.01 Lot, TP/SL 30 Pips, No Layering, Filter Dead Zone WIB.
+              Simulasi 300 candle historis (Timezone WIB) — Fixed 0.01 Lot, SL 30 Pips, TP1 +30 Pips (BE), TP2 +90 Pips (1:3 RR).
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2 font-mono tabular-nums text-xs">
               <div className="rounded border border-white/10 bg-[#131926] p-3">
@@ -1698,9 +1706,10 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="rounded border border-white/10 bg-[#131926] p-3">
-                <div className="text-[10px] text-zinc-400">WIN (TP) / LOSS (SL)</div>
+                <div className="text-[10px] text-zinc-400">WIN / BE / LOSS</div>
                 <div className="mt-1 text-base font-bold">
                   <span className="text-emerald-400">{backtestResult.wins}W</span> /{" "}
+                  <span className="text-amber-300">{backtestResult.bes}BE</span> /{" "}
                   <span className="text-rose-400">{backtestResult.losses}L</span>
                 </div>
               </div>
@@ -1751,6 +1760,8 @@ export default function DashboardPage() {
                         className={
                           t.result === "WIN"
                             ? "font-bold text-emerald-400"
+                            : t.result === "BE"
+                            ? "font-bold text-amber-300"
                             : "font-bold text-rose-400"
                         }
                       >
