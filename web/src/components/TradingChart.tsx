@@ -170,7 +170,7 @@ export default function TradingChart({
       );
       addLine(slPrice, "#ef4444", 2, 2, "SL");
       addLine(tp1Price, "#10b981", 1, 2, "TP1 (1:1)");
-      addLine(tp2Price, "#22c55e", 2, 0, "TP2 (1:2)");
+      addLine(tp2Price, "#22c55e", 2, 0, "TP2 (1:3)");
     }
 
     if (showOverlays && analysis) {

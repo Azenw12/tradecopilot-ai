@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertOctagon,
@@ -157,6 +157,8 @@ export default function DashboardPage() {
   const [livePrice, setLivePrice] = useState<number | null>(null);
   const [backtestOpen, setBacktestOpen] = useState(false);
   const [countdownWib, setCountdownWib] = useState("00:00:00");
+  const handledSetupIdRef = useRef<string | null>(null);
+  const lastClosedSetupKeyRef = useRef<string | null>(null);
 
   // Load risk state from localStorage on mount + auto-reset if WIB date changed
   useEffect(() => {
@@ -417,52 +419,59 @@ export default function DashboardPage() {
   useEffect(() => {
     if (circuitBreaker.isLocked) return;
 
-    // 1. Auto-Lock when SCANNING and valid BUY/SELL signal appears outside Dead Zone
-    if (
-      riskState.setupStatus === "SCANNING" &&
-      analysis &&
-      analysis.session !== "DEAD_ZONE_LOCKED" &&
-      (analysis.bias === "BUY" || analysis.bias === "SELL")
-    ) {
-      const nowStr = new Date().toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      const snapshot: LockedSetup = {
-        pair: symbol,
-        timeframe,
-        bias: analysis.bias,
-        entry: analysis.entryZone.mid,
-        stopLoss: analysis.stopLoss,
-        tp1: analysis.tp1,
-        tp2: analysis.tp2,
-        tp3: analysis.tp3,
-        lotSize: 0.01,
-        lockedAt: nowStr,
-        lockedAtTs: Date.now(),
-        entryTouched: false,
-      };
-      updateRiskState((prev) => ({
-        ...prev,
-        setupStatus: "RUNNING",
-        lockedSetup: snapshot,
-      }));
+    if (riskState.setupStatus === "SCANNING") {
+      handledSetupIdRef.current = null;
+      if (
+        analysis &&
+        analysis.session !== "DEAD_ZONE_LOCKED" &&
+        (analysis.bias === "BUY" || analysis.bias === "SELL")
+      ) {
+        const candidateKey = `${analysis.bias}-${analysis.entryZone.mid}-${analysis.stopLoss}-${analysis.tp1}`;
+        if (candidateKey === lastClosedSetupKeyRef.current) {
+          return;
+        }
+        const nowStr = new Date().toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        const snapshot: LockedSetup = {
+          pair: symbol,
+          timeframe,
+          bias: analysis.bias,
+          entry: analysis.entryZone.mid,
+          stopLoss: analysis.stopLoss,
+          tp1: analysis.tp1,
+          tp2: analysis.tp2,
+          tp3: analysis.tp3,
+          lotSize: 0.01,
+          lockedAt: nowStr,
+          lockedAtTs: Date.now(),
+          entryTouched: false,
+        };
+        updateRiskState((prev) => ({
+          ...prev,
+          setupStatus: "RUNNING",
+          lockedSetup: snapshot,
+        }));
+      }
       return;
     }
 
-    // 2. Monitor live price against lockedSetup
+    // Monitor live price against lockedSetup
     const locked = riskState.lockedSetup;
-    if (
-      riskState.setupStatus === "SCANNING" ||
-      !locked ||
-      locked.pair !== symbol ||
-      candles.length === 0
-    ) {
+    if (!locked || locked.pair !== symbol || candles.length === 0) {
+      return;
+    }
+
+    const setupKey = `${locked.bias}-${locked.entry}-${locked.stopLoss}-${locked.tp1}`;
+    if (handledSetupIdRef.current === setupKey) {
       return;
     }
 
     // 3-hour expiration check
     if (locked.lockedAtTs > 0 && Date.now() - locked.lockedAtTs > 3 * 60 * 60 * 1000) {
+      handledSetupIdRef.current = setupKey;
+      lastClosedSetupKeyRef.current = setupKey;
       setAutoNotice("SETUP EXPIRED (> 3 Jam) — Kembali ke SCANNING.");
       updateRiskState((prev) => ({
         ...prev,
@@ -488,6 +497,8 @@ export default function DashboardPage() {
       : Math.max(last.high, currentPx) >= locked.stopLoss;
 
     if (entryTouched && hitSl) {
+      handledSetupIdRef.current = setupKey;
+      lastClosedSetupKeyRef.current = setupKey;
       setAutoNotice("SL HIT — Setup dibuka kembali ke SCANNING.");
       updateRiskState((prev) => ({
         ...prev,
@@ -498,6 +509,8 @@ export default function DashboardPage() {
     }
 
     if (hitTp) {
+      handledSetupIdRef.current = setupKey;
+      lastClosedSetupKeyRef.current = setupKey;
       setAutoNotice("TP HIT (+30 Pips / $3.00) — Silakan catat profit di Quick Trade Logger.");
       updateRiskState((prev) => ({
         ...prev,
@@ -515,16 +528,20 @@ export default function DashboardPage() {
           : null,
       }));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    analysis,
-    candles,
     livePrice,
+    riskState.lockedSetup?.bias,
+    riskState.lockedSetup?.entry,
+    riskState.lockedSetup?.stopLoss,
+    riskState.lockedSetup?.tp1,
+    riskState.setupStatus,
+    analysis?.bias,
+    analysis?.session,
+    candles.length,
     symbol,
     timeframe,
     circuitBreaker.isLocked,
-    riskState.setupStatus,
-    riskState.lockedSetup,
-    updateRiskState,
   ]);
 
   const handleUnlockSetup = () => {
@@ -1116,8 +1133,7 @@ export default function DashboardPage() {
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Entry Price</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-white">
-                      {riskState.setupStatus === "SCANNING" ||
-                      analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      {analysis?.session === "DEAD_ZONE_LOCKED" ||
                       activeSetup.bias === "WAIT"
                         ? "--"
                         : activeSetup.entry.toFixed(2)}
@@ -1126,8 +1142,7 @@ export default function DashboardPage() {
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Stop Loss</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-rose-400">
-                      {riskState.setupStatus === "SCANNING" ||
-                      analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      {analysis?.session === "DEAD_ZONE_LOCKED" ||
                       activeSetup.bias === "WAIT"
                         ? "--"
                         : activeSetup.stopLoss.toFixed(2)}
@@ -1136,8 +1151,7 @@ export default function DashboardPage() {
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">TP1 (30 Pips)</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-emerald-400">
-                      {riskState.setupStatus === "SCANNING" ||
-                      analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      {analysis?.session === "DEAD_ZONE_LOCKED" ||
                       activeSetup.bias === "WAIT"
                         ? "--"
                         : activeSetup.tp1.toFixed(2)}
@@ -1146,10 +1160,8 @@ export default function DashboardPage() {
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">TP2 (1:3) / TP3</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-emerald-300">
-                      {riskState.setupStatus === "SCANNING" ||
-                      analysis?.session === "DEAD_ZONE_LOCKED" ||
-                      activeSetup.bias === "WAIT" ||
-                      auditorVerdict === "NO-GO"
+                      {analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      activeSetup.bias === "WAIT"
                         ? "-- / --"
                         : `${activeSetup.tp2.toFixed(2)} / ${activeSetup.tp3.toFixed(2)}`}
                     </p>
@@ -1331,10 +1343,8 @@ export default function DashboardPage() {
                     <div>
                       <span className="text-[11px] text-slate-400">Entry</span>
                       <p className="font-semibold text-sky-400">
-                        {riskState.setupStatus === "SCANNING" ||
-                        analysis.session === "DEAD_ZONE_LOCKED" ||
-                        analysis.bias === "WAIT" ||
-                        auditorVerdict === "NO-GO"
+                        {analysis.session === "DEAD_ZONE_LOCKED" ||
+                        analysis.bias === "WAIT"
                           ? "--"
                           : analysis.entryZone.mid.toFixed(2)}
                       </p>
@@ -1344,10 +1354,8 @@ export default function DashboardPage() {
                         Stop Loss ({smcMetrics.slPips} pips)
                       </span>
                       <p className="font-semibold text-red-400">
-                        {riskState.setupStatus === "SCANNING" ||
-                        analysis.session === "DEAD_ZONE_LOCKED" ||
-                        analysis.bias === "WAIT" ||
-                        auditorVerdict === "NO-GO"
+                        {analysis.session === "DEAD_ZONE_LOCKED" ||
+                        analysis.bias === "WAIT"
                           ? "--"
                           : analysis.stopLoss.toFixed(2)}
                       </p>
@@ -1357,10 +1365,8 @@ export default function DashboardPage() {
                         TP1 (BE) / TP2 / TP3
                       </span>
                       <p className="font-semibold text-emerald-400">
-                        {riskState.setupStatus === "SCANNING" ||
-                        analysis.session === "DEAD_ZONE_LOCKED" ||
-                        analysis.bias === "WAIT" ||
-                        auditorVerdict === "NO-GO"
+                        {analysis.session === "DEAD_ZONE_LOCKED" ||
+                        analysis.bias === "WAIT"
                           ? "-- / -- / --"
                           : `${analysis.tp1.toFixed(2)} / ${analysis.tp2.toFixed(2)} / ${analysis.tp3.toFixed(2)}`}
                       </p>
