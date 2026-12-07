@@ -45,7 +45,8 @@ export type KillzoneSession =
   | "NY KILLZONE"
   | "ASIAN SESSION"
   | "OFF-HOURS"
-  | "MARKET CLOSED (WEEKEND)";
+  | "MARKET CLOSED (WEEKEND)"
+  | "DEAD_ZONE_LOCKED";
 
 export interface ConfluenceChecklist {
   htfTrendAligned: boolean;
@@ -275,7 +276,22 @@ export function detectKillzoneSession(date: Date = new Date()): KillzoneSession 
   if (utcDay === 6 || (utcDay === 0 && utcHour < 22)) {
     return "MARKET CLOSED (WEEKEND)";
   }
-  const wibHour = (utcHour + 7) % 24;
+  const wibStr = date.toLocaleString("en-US", {
+    timeZone: "Asia/Jakarta",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const [hStr, mStr] = wibStr.split(":");
+  const wibHour = Number(hStr) % 24;
+  const wibMin = Number(mStr) || 0;
+  const totalMins = wibHour * 60 + wibMin;
+
+  // DEAD ZONE 1: 03:30 - 07:00 WIB | DEAD ZONE 2: 11:30 - 14:00 WIB
+  if ((totalMins >= 210 && totalMins < 420) || (totalMins >= 690 && totalMins < 840)) {
+    return "DEAD_ZONE_LOCKED";
+  }
+
   if (wibHour >= 14 && wibHour < 17) return "LONDON KILLZONE";
   if (wibHour >= 19 && wibHour <= 23) return "NY KILLZONE";
   if (wibHour >= 7 && wibHour < 14) return "ASIAN SESSION";
@@ -311,7 +327,8 @@ export function analyzeMarket(
   symbol: string,
   timeframe: string,
   candles: Candle[],
-  htfBias?: "BULLISH" | "BEARISH" | "NEUTRAL"
+  htfBias?: "BULLISH" | "BEARISH" | "NEUTRAL",
+  evaluationDate?: Date
 ): SmcAnalysis {
   const closes = candles.map((c) => c.close);
   const currentPrice = closes[closes.length - 1] ?? 0;
@@ -325,7 +342,7 @@ export function analyzeMarket(
   const ema200 = ema200Arr[ema200Arr.length - 1] ?? currentPrice;
   const atr14 = calculateATR(candles, 14) || currentPrice * 0.002;
   const adx14 = calculateADX(candles, 14);
-  const session = detectKillzoneSession();
+  const session = detectKillzoneSession(evaluationDate ?? new Date());
 
   const liquidityLevels = detectSwings(candles, 2);
   const liquiditySweep = detectLiquiditySweep(candles, liquidityLevels);
@@ -459,14 +476,35 @@ export function analyzeMarket(
     ? "BEARISH"
     : "RANGING";
 
-  // Strict Gate: require >= 4 of 6 confluences AND >= 70% confidence; force WAIT on weekend
+  // Candle confirmation (anti-falling-knife)
+  const lastCandle = candles[candles.length - 1];
+  const body = lastCandle ? Math.abs(lastCandle.close - lastCandle.open) : 0;
+  const lowerWick = lastCandle
+    ? Math.min(lastCandle.open, lastCandle.close) - lastCandle.low
+    : 0;
+  const upperWick = lastCandle
+    ? lastCandle.high - Math.max(lastCandle.open, lastCandle.close)
+    : 0;
+  const bullConfirmed =
+    !!lastCandle &&
+    ((lastCandle.close > lastCandle.open && lastCandle.close > ema20) ||
+      lowerWick > body * 1.2);
+  const bearConfirmed =
+    !!lastCandle &&
+    ((lastCandle.close < lastCandle.open && lastCandle.close < ema20) ||
+      upperWick > body * 1.2);
+
+  // Strict Gate: require >= 4 of 6 confluences AND >= 70% confidence AND candle confirmation; force WAIT on weekend or Dead Zone
   let bias: "BUY" | "SELL" | "WAIT" = "WAIT";
-  if (
+  if (session === "DEAD_ZONE_LOCKED") {
+    reasons.unshift("DEAD ZONE WIB — Market Choppy / Spread Lebar. Dilarang Entry.");
+  } else if (
     session !== "MARKET CLOSED (WEEKEND)" &&
     confluenceCount >= 4 &&
     confidence >= 70
   ) {
-    bias = isBullFavored ? "BUY" : "SELL";
+    if (isBullFavored && bullConfirmed) bias = "BUY";
+    else if (!isBullFavored && bearConfirmed) bias = "SELL";
   }
 
   const isSell = bias === "SELL" || (bias === "WAIT" && !isBullFavored);
@@ -545,12 +583,12 @@ export function analyzeMarket(
   const tfUpper = timeframe.toUpperCase();
   const maxSlDist =
     tfUpper === "M5" ? 2.0 : tfUpper === "M15" ? 3.0 : 5.0;
-  const riskDist = Math.min(
-    maxSlDist,
-    Math.max(0.1, Math.abs(entryMid - rawStopLoss))
-  );
+  const riskDist =
+    symbol === "XAUUSD"
+      ? 3.0
+      : Math.min(maxSlDist, Math.max(0.1, Math.abs(entryMid - rawStopLoss)));
   const stopLoss = isSell ? entryMid + riskDist : entryMid - riskDist;
-  const tp1 = isSell ? entryMid - riskDist * 1.0 : entryMid + riskDist * 1.0;
+  const tp1 = isSell ? entryMid - riskDist : entryMid + riskDist;
   const tp2 = isSell ? entryMid - riskDist * 2.0 : entryMid + riskDist * 2.0;
   const tp3 = isSell ? entryMid - riskDist * 3.0 : entryMid + riskDist * 3.0;
 
@@ -603,4 +641,138 @@ export function calculateLotSize(
   const rawLot = riskUsd / (slDistancePrice * contractMultiplier);
   const lotSize = Math.max(0.01, Math.round(rawLot * 100) / 100);
   return { riskUsd: Math.round(riskUsd * 100) / 100, lotSize };
+}
+
+export interface BacktestTrade {
+  timeWib: string;
+  bias: "BUY" | "SELL";
+  entry: number;
+  result: "WIN" | "LOSS";
+  pips: number;
+}
+
+export interface SmcBacktestResult {
+  totalSignals: number;
+  wins: number;
+  losses: number;
+  winratePct: number;
+  netPips: number;
+  netProfitIdr: number;
+  trades: BacktestTrade[];
+}
+
+/**
+ * Backtest SMC algorithm on historical candles:
+ * - Fixed 0.01 lot, fixed 30 pips ($3.00) TP, fixed 30 pips ($3.00) SL
+ * - Single position (no layering)
+ * - Respects outside Dead Zone WIB hours using each candle's timestamp
+ */
+export function runSmcBacktest(
+  candles: Candle[],
+  timeframe: string,
+  symbol = "XAUUSD"
+): SmcBacktestResult {
+  if (candles.length < 60) {
+    return {
+      totalSignals: 0,
+      wins: 0,
+      losses: 0,
+      winratePct: 0,
+      netPips: 0,
+      netProfitIdr: 0,
+      trades: [],
+    };
+  }
+
+  let wins = 0;
+  let losses = 0;
+  let inTrade = false;
+  let tradeBias: "BUY" | "SELL" = "BUY";
+  let entry = 0;
+  let sl = 0;
+  let tp = 0;
+  let touchedEntry = false;
+  let entryTimeWib = "";
+  const trades: BacktestTrade[] = [];
+
+  for (let i = 55; i < candles.length; i++) {
+    const c = candles[i];
+
+    if (inTrade) {
+      if (!touchedEntry) {
+        const hitEntry = tradeBias === "BUY" ? c.low <= entry : c.high >= entry;
+        if (hitEntry) touchedEntry = true;
+      }
+      if (touchedEntry) {
+        const hitSl = tradeBias === "BUY" ? c.low <= sl : c.high >= sl;
+        const hitTp = tradeBias === "BUY" ? c.high >= tp : c.low <= tp;
+        if (hitSl) {
+          losses++;
+          trades.push({
+            timeWib: entryTimeWib,
+            bias: tradeBias,
+            entry,
+            result: "LOSS",
+            pips: -30,
+          });
+          inTrade = false;
+          continue;
+        }
+        if (hitTp) {
+          wins++;
+          trades.push({
+            timeWib: entryTimeWib,
+            bias: tradeBias,
+            entry,
+            result: "WIN",
+            pips: 30,
+          });
+          inTrade = false;
+          continue;
+        }
+      }
+      continue;
+    }
+
+    // Check outside Dead Zone WIB using historical candle timestamp
+    const candleDate = new Date(c.time * 1000);
+    const session = detectKillzoneSession(candleDate);
+    if (session === "DEAD_ZONE_LOCKED" || session === "MARKET CLOSED (WEEKEND)") {
+      continue;
+    }
+
+    const slice = candles.slice(0, i + 1);
+    const res = analyzeMarket(symbol, timeframe, slice, undefined, candleDate);
+    if (res.bias === "BUY" || res.bias === "SELL") {
+      inTrade = true;
+      tradeBias = res.bias;
+      entry = res.entryZone.mid;
+      sl = res.stopLoss;
+      tp = res.tp1;
+      touchedEntry = false;
+      entryTimeWib = candleDate.toLocaleString("id-ID", {
+        timeZone: "Asia/Jakarta",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
+  }
+
+  const totalSignals = wins + losses;
+  const winratePct =
+    totalSignals > 0 ? Math.round((wins / totalSignals) * 1000) / 10 : 0;
+  const netPips = (wins - losses) * 30;
+  const netProfitIdr = (wins - losses) * 55100;
+
+  return {
+    totalSignals,
+    wins,
+    losses,
+    winratePct,
+    netPips,
+    netProfitIdr,
+    trades: trades.slice(-10).reverse(),
+  };
 }

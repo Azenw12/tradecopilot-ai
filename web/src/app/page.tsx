@@ -20,7 +20,12 @@ import {
   X,
 } from "lucide-react";
 import TradingChart from "@/components/TradingChart";
-import { calculateLotSize, Candle, SmcAnalysis } from "@/lib/analyzer";
+import {
+  calculateLotSize,
+  Candle,
+  runSmcBacktest,
+  SmcAnalysis,
+} from "@/lib/analyzer";
 
 const SYMBOLS = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "USDJPY"];
 const TIMEFRAMES = ["M5", "M15", "H1", "H4"];
@@ -42,6 +47,7 @@ interface LockedSetup {
   tp3: number;
   lotSize: number;
   lockedAt: string;
+  lockedAtTs: number;
   entryTouched: boolean;
 }
 
@@ -148,6 +154,9 @@ export default function DashboardPage() {
   const [copiedSetup, setCopiedSetup] = useState(false);
   const [autoNotice, setAutoNotice] = useState<string | null>(null);
   const [bottomTab, setBottomTab] = useState<"PLAN" | "HISTORY" | "AUDITOR">("PLAN");
+  const [livePrice, setLivePrice] = useState<number | null>(null);
+  const [backtestOpen, setBacktestOpen] = useState(false);
+  const [countdownWib, setCountdownWib] = useState("00:00:00");
 
   // Load risk state from localStorage on mount + auto-reset if WIB date changed
   useEffect(() => {
@@ -228,17 +237,55 @@ export default function DashboardPage() {
   const fetchMarket = useCallback(async () => {
     setLoadingMarket(true);
     try {
-      const res = await fetch(`/api/market?symbol=${symbol}&timeframe=${timeframe}`);
+      const res = await fetch(`/api/market-data?symbol=${symbol}&timeframe=${timeframe}`);
       const data = await res.json();
       if (data.ok) {
         setCandles(data.candles);
         setAnalysis(data.analysis);
         setDataSource(data.source);
+        if (data.candles?.length > 0) {
+          setLivePrice(data.candles[data.candles.length - 1].close);
+        }
       }
     } finally {
       setLoadingMarket(false);
     }
   }, [symbol, timeframe]);
+
+  // Lightweight live price polling for accurate TP/SL checking
+  useEffect(() => {
+    const pollPrice = async () => {
+      try {
+        const res = await fetch(`/api/price?symbol=${symbol}`);
+        const data = await res.json();
+        if (data.ok && typeof data.price === "number") {
+          setLivePrice(data.price);
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+    const interval = setInterval(() => void pollPrice(), 15000);
+    return () => clearInterval(interval);
+  }, [symbol]);
+
+  // Live countdown timer to 00:00 WIB tomorrow for Hard Lockout Overlay
+  useEffect(() => {
+    const updateCountdown = () => {
+      const now = new Date();
+      const wibNow = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Jakarta" }));
+      const midnight = new Date(wibNow);
+      midnight.setHours(24, 0, 0, 0);
+      const diffSec = Math.max(0, Math.floor((midnight.getTime() - wibNow.getTime()) / 1000));
+      const hh = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+      const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+      const ss = String(diffSec % 60).padStart(2, "0");
+      setCountdownWib(`${hh}:${mm}:${ss}`);
+    };
+    updateCountdown();
+    const t = setInterval(updateCountdown, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => void fetchMarket(), 0);
@@ -356,18 +403,25 @@ export default function DashboardPage() {
       tp3: analysis.tp3,
       lotSize: positionCalc.lotSize,
       lockedAt: "",
+      lockedAtTs: 0,
       entryTouched: false,
     };
   }, [riskState.setupStatus, riskState.lockedSetup, analysis, symbol, timeframe, positionCalc.lotSize]);
+
+  const backtestResult = useMemo(() => {
+    if (!backtestOpen) return null;
+    return runSmcBacktest(candles, timeframe, symbol);
+  }, [backtestOpen, candles, timeframe, symbol]);
 
   // Autonomous Setup Engine: Auto-Lock & Auto-Lifecycle
   useEffect(() => {
     if (circuitBreaker.isLocked) return;
 
-    // 1. Auto-Lock when SCANNING and valid BUY/SELL signal appears
+    // 1. Auto-Lock when SCANNING and valid BUY/SELL signal appears outside Dead Zone
     if (
       riskState.setupStatus === "SCANNING" &&
       analysis &&
+      analysis.session !== "DEAD_ZONE_LOCKED" &&
       (analysis.bias === "BUY" || analysis.bias === "SELL")
     ) {
       const nowStr = new Date().toLocaleTimeString("id-ID", {
@@ -383,8 +437,9 @@ export default function DashboardPage() {
         tp1: analysis.tp1,
         tp2: analysis.tp2,
         tp3: analysis.tp3,
-        lotSize: positionCalc.lotSize,
+        lotSize: 0.01,
         lockedAt: nowStr,
+        lockedAtTs: Date.now(),
         entryTouched: false,
       };
       updateRiskState((prev) => ({
@@ -406,18 +461,9 @@ export default function DashboardPage() {
       return;
     }
 
-    const last = candles[candles.length - 1];
-    const isBuy = locked.bias === "BUY";
-    const touchedNow = isBuy ? last.low <= locked.entry : last.high >= locked.entry;
-    const entryTouched = locked.entryTouched || touchedNow;
-
-    const hitTp3 = isBuy ? last.high >= locked.tp3 : last.low <= locked.tp3;
-    const hitTp2 = isBuy ? last.high >= locked.tp2 : last.low <= locked.tp2;
-    const hitTp1 = isBuy ? last.high >= locked.tp1 : last.low <= locked.tp1;
-    const hitSl = isBuy ? last.low <= locked.stopLoss : last.high >= locked.stopLoss;
-
-    if (!entryTouched && (hitTp2 || hitSl)) {
-      setAutoNotice("SETUP EXPIRED / MISSED — Harga lari sebelum pullback. Kembali ke SCANNING.");
+    // 3-hour expiration check
+    if (locked.lockedAtTs > 0 && Date.now() - locked.lockedAtTs > 3 * 60 * 60 * 1000) {
+      setAutoNotice("SETUP EXPIRED (> 3 Jam) — Kembali ke SCANNING.");
       updateRiskState((prev) => ({
         ...prev,
         setupStatus: "SCANNING",
@@ -425,6 +471,21 @@ export default function DashboardPage() {
       }));
       return;
     }
+
+    const last = candles[candles.length - 1];
+    const currentPx = livePrice ?? last.close;
+    const isBuy = locked.bias === "BUY";
+    const touchedNow = isBuy
+      ? Math.min(last.low, currentPx) <= locked.entry
+      : Math.max(last.high, currentPx) >= locked.entry;
+    const entryTouched = locked.entryTouched || touchedNow;
+
+    const hitTp = isBuy
+      ? Math.max(last.high, currentPx) >= locked.tp1
+      : Math.min(last.low, currentPx) <= locked.tp1;
+    const hitSl = isBuy
+      ? Math.min(last.low, currentPx) <= locked.stopLoss
+      : Math.max(last.high, currentPx) >= locked.stopLoss;
 
     if (entryTouched && hitSl) {
       setAutoNotice("SL HIT — Setup dibuka kembali ke SCANNING.");
@@ -436,23 +497,12 @@ export default function DashboardPage() {
       return;
     }
 
-    if (hitTp3) {
-      setAutoNotice("ALL TP HIT (TP3) — Silakan catat profit di Quick Trade Logger.");
+    if (hitTp) {
+      setAutoNotice("TP HIT (+30 Pips / $3.00) — Silakan catat profit di Quick Trade Logger.");
       updateRiskState((prev) => ({
         ...prev,
         setupStatus: "SCANNING",
         lockedSetup: null,
-      }));
-      return;
-    }
-
-    if (riskState.setupStatus === "RUNNING" && hitTp1) {
-      updateRiskState((prev) => ({
-        ...prev,
-        setupStatus: "TP1_HIT",
-        lockedSetup: prev.lockedSetup
-          ? { ...prev.lockedSetup, entryTouched }
-          : null,
       }));
       return;
     }
@@ -468,9 +518,9 @@ export default function DashboardPage() {
   }, [
     analysis,
     candles,
+    livePrice,
     symbol,
     timeframe,
-    positionCalc.lotSize,
     circuitBreaker.isLocked,
     riskState.setupStatus,
     riskState.lockedSetup,
@@ -732,6 +782,13 @@ export default function DashboardPage() {
             </button>
 
             <button
+              onClick={() => setBacktestOpen(true)}
+              className="border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/25"
+            >
+              Backtest SMC
+            </button>
+
+            <button
               onClick={openSettingsModal}
               className="flex items-center gap-1.5 border border-[#2A2F3A] bg-[#1C2128] px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-200 hover:border-zinc-600"
             >
@@ -905,7 +962,12 @@ export default function DashboardPage() {
               </div>
               <TradingChart
                 candles={candles}
-                analysis={analysis}
+                analysis={
+                  riskState.setupStatus !== "SCANNING" &&
+                  analysis?.session !== "DEAD_ZONE_LOCKED"
+                    ? analysis
+                    : null
+                }
                 lockedSetup={
                   riskState.setupStatus !== "SCANNING"
                     ? riskState.lockedSetup
@@ -913,6 +975,13 @@ export default function DashboardPage() {
                 }
               />
             </div>
+
+            {/* DEAD ZONE WIB Warning Banner */}
+            {analysis?.session === "DEAD_ZONE_LOCKED" && (
+              <div className="rounded-lg border border-rose-500/60 bg-rose-500/15 px-4 py-3 text-xs font-extrabold tracking-wide text-rose-200">
+                DEAD ZONE WIB — Market Choppy / Spread Lebar. Dilarang Entry.
+              </div>
+            )}
 
             {/* Auto-Lifecycle Notice */}
             {autoNotice && (
@@ -1047,19 +1116,31 @@ export default function DashboardPage() {
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Entry Price</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-white">
-                      {activeSetup.entry.toFixed(2)}
+                      {riskState.setupStatus === "SCANNING" ||
+                      analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      activeSetup.bias === "WAIT"
+                        ? "--"
+                        : activeSetup.entry.toFixed(2)}
                     </p>
                   </div>
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
                     <p className="text-[10px] uppercase text-slate-400">Stop Loss</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-rose-400">
-                      {activeSetup.stopLoss.toFixed(2)}
+                      {riskState.setupStatus === "SCANNING" ||
+                      analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      activeSetup.bias === "WAIT"
+                        ? "--"
+                        : activeSetup.stopLoss.toFixed(2)}
                     </p>
                   </div>
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
-                    <p className="text-[10px] uppercase text-slate-400">TP1 (BE)</p>
+                    <p className="text-[10px] uppercase text-slate-400">TP1 (30 Pips)</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-emerald-400">
-                      {activeSetup.tp1.toFixed(2)}
+                      {riskState.setupStatus === "SCANNING" ||
+                      analysis?.session === "DEAD_ZONE_LOCKED" ||
+                      activeSetup.bias === "WAIT"
+                        ? "--"
+                        : activeSetup.tp1.toFixed(2)}
                     </p>
                   </div>
                   <div className="rounded-[4px] bg-[#1C2128] p-2.5">
@@ -1104,33 +1185,39 @@ export default function DashboardPage() {
                           </span>
                         </td>
                         <td className="py-2.5 pr-3 font-semibold text-slate-100">
-                          {activeSetup.entry.toFixed(2)}
+                          {riskState.setupStatus === "SCANNING" ||
+                          analysis?.session === "DEAD_ZONE_LOCKED" ||
+                          activeSetup.bias === "WAIT"
+                            ? "--"
+                            : activeSetup.entry.toFixed(2)}
                         </td>
                         <td className="py-2.5 pr-3 text-rose-400">
-                          {activeSetup.stopLoss.toFixed(2)}{" "}
-                          <span className="text-[10px] text-slate-400">
-                            (
-                            {(() => {
-                              const d = Math.abs(
-                                activeSetup.entry - activeSetup.stopLoss
-                              );
-                              return activeSetup.pair.includes("JPY")
-                                ? (d * 100).toFixed(1)
-                                : activeSetup.pair.includes("XAU")
-                                ? (d * 10).toFixed(1)
-                                : (d * 10000).toFixed(1);
-                            })()}{" "}
-                            pips)
-                          </span>
+                          {riskState.setupStatus === "SCANNING" ||
+                          analysis?.session === "DEAD_ZONE_LOCKED" ||
+                          activeSetup.bias === "WAIT"
+                            ? "--"
+                            : activeSetup.stopLoss.toFixed(2)}
                         </td>
                         <td className="py-2.5 pr-3 text-emerald-400">
-                          {activeSetup.tp1.toFixed(2)}
+                          {riskState.setupStatus === "SCANNING" ||
+                          analysis?.session === "DEAD_ZONE_LOCKED" ||
+                          activeSetup.bias === "WAIT"
+                            ? "--"
+                            : activeSetup.tp1.toFixed(2)}
                         </td>
                         <td className="py-2.5 pr-3 text-emerald-400">
-                          {activeSetup.tp2.toFixed(2)}
+                          {riskState.setupStatus === "SCANNING" ||
+                          analysis?.session === "DEAD_ZONE_LOCKED" ||
+                          activeSetup.bias === "WAIT"
+                            ? "--"
+                            : activeSetup.tp2.toFixed(2)}
                         </td>
                         <td className="py-2.5 pr-3 text-emerald-300">
-                          {activeSetup.tp3.toFixed(2)}
+                          {riskState.setupStatus === "SCANNING" ||
+                          analysis?.session === "DEAD_ZONE_LOCKED" ||
+                          activeSetup.bias === "WAIT"
+                            ? "--"
+                            : activeSetup.tp3.toFixed(2)}
                         </td>
                         <td className="py-2.5 font-bold text-sky-300">
                           {activeSetup.lotSize.toFixed(2)} lot
@@ -1239,7 +1326,11 @@ export default function DashboardPage() {
                     <div>
                       <span className="text-[11px] text-slate-400">Entry</span>
                       <p className="font-semibold text-sky-400">
-                        {analysis.entryZone.mid.toFixed(2)}
+                        {riskState.setupStatus === "SCANNING" ||
+                        analysis.session === "DEAD_ZONE_LOCKED" ||
+                        analysis.bias === "WAIT"
+                          ? "--"
+                          : analysis.entryZone.mid.toFixed(2)}
                       </p>
                     </div>
                     <div>
@@ -1247,7 +1338,11 @@ export default function DashboardPage() {
                         Stop Loss ({smcMetrics.slPips} pips)
                       </span>
                       <p className="font-semibold text-red-400">
-                        {analysis.stopLoss.toFixed(2)}
+                        {riskState.setupStatus === "SCANNING" ||
+                        analysis.session === "DEAD_ZONE_LOCKED" ||
+                        analysis.bias === "WAIT"
+                          ? "--"
+                          : analysis.stopLoss.toFixed(2)}
                       </p>
                     </div>
                     <div>
@@ -1255,8 +1350,11 @@ export default function DashboardPage() {
                         TP1 (BE) / TP2 / TP3
                       </span>
                       <p className="font-semibold text-emerald-400">
-                        {analysis.tp1.toFixed(2)} / {analysis.tp2.toFixed(2)} /{" "}
-                        {analysis.tp3.toFixed(2)}
+                        {riskState.setupStatus === "SCANNING" ||
+                        analysis.session === "DEAD_ZONE_LOCKED" ||
+                        analysis.bias === "WAIT"
+                          ? "-- / -- / --"
+                          : `${analysis.tp1.toFixed(2)} / ${analysis.tp2.toFixed(2)} / ${analysis.tp3.toFixed(2)}`}
                       </p>
                     </div>
                   </div>
@@ -1564,6 +1662,127 @@ export default function DashboardPage() {
               >
                 Simpan Adj
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Backtest SMC Modal */}
+      {backtestOpen && backtestResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <div className="w-full max-w-md rounded-lg border border-cyan-500/30 bg-[#0B0F17] p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="text-sm font-extrabold tracking-wide text-white">
+                BACKTEST SMC ({symbol} • {timeframe})
+              </h3>
+              <button
+                onClick={() => setBacktestOpen(false)}
+                className="text-xs font-bold text-zinc-400 hover:text-white"
+              >
+                Tutup
+              </button>
+            </div>
+            <p className="mt-2 text-[11px] text-zinc-400">
+              Simulasi 300 candle historis (Timezone WIB) — Fixed 0.01 Lot, TP/SL 30 Pips, No Layering, Filter Dead Zone WIB.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2 font-mono tabular-nums text-xs">
+              <div className="rounded border border-white/10 bg-[#131926] p-3">
+                <div className="text-[10px] text-zinc-400">TOTAL SINYAL VALID</div>
+                <div className="mt-1 text-lg font-bold text-white">
+                  {backtestResult.totalSignals}
+                </div>
+              </div>
+              <div className="rounded border border-white/10 bg-[#131926] p-3">
+                <div className="text-[10px] text-zinc-400">WINRATE</div>
+                <div className="mt-1 text-lg font-bold text-cyan-300">
+                  {backtestResult.winratePct}%
+                </div>
+              </div>
+              <div className="rounded border border-white/10 bg-[#131926] p-3">
+                <div className="text-[10px] text-zinc-400">WIN (TP) / LOSS (SL)</div>
+                <div className="mt-1 text-base font-bold">
+                  <span className="text-emerald-400">{backtestResult.wins}W</span> /{" "}
+                  <span className="text-rose-400">{backtestResult.losses}L</span>
+                </div>
+              </div>
+              <div className="rounded border border-white/10 bg-[#131926] p-3">
+                <div className="text-[10px] text-zinc-400">NET PIPS</div>
+                <div
+                  className={`mt-1 text-lg font-bold ${
+                    backtestResult.netPips >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {backtestResult.netPips >= 0 ? "+" : ""}
+                  {backtestResult.netPips} pips
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 rounded border border-white/10 bg-[#131926] p-3 text-center font-mono tabular-nums">
+              <div className="text-[10px] text-zinc-400">ESTIMASI NET PROFIT / LOSS (IDR)</div>
+              <div
+                className={`mt-1 text-xl font-extrabold ${
+                  backtestResult.netProfitIdr >= 0 ? "text-emerald-400" : "text-rose-400"
+                }`}
+              >
+                {backtestResult.netProfitIdr >= 0 ? "+" : "-"}Rp
+                {Math.abs(backtestResult.netProfitIdr).toLocaleString("id-ID")}
+              </div>
+            </div>
+
+            {backtestResult.trades.length > 0 && (
+              <div className="mt-3 max-h-44 overflow-y-auto rounded border border-white/10 bg-[#131926] p-2">
+                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Riwayat Simulasi Terbaru ({backtestResult.trades.length})
+                </div>
+                <div className="space-y-1 font-mono tabular-nums text-[11px]">
+                  {backtestResult.trades.map((t, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center justify-between border-b border-white/5 pb-1 last:border-b-0 last:pb-0"
+                    >
+                      <span className="text-zinc-400">{t.timeWib}</span>
+                      <span
+                        className={
+                          t.bias === "BUY" ? "font-bold text-emerald-400" : "font-bold text-rose-400"
+                        }
+                      >
+                        {t.bias} @ {t.entry.toFixed(2)}
+                      </span>
+                      <span
+                        className={
+                          t.result === "WIN"
+                            ? "font-bold text-emerald-400"
+                            : "font-bold text-rose-400"
+                        }
+                      >
+                        {t.result} ({t.pips > 0 ? `+${t.pips}` : t.pips})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Hard Lockout Anti-Revenge Overlay */}
+      {circuitBreaker.isLocked && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-red-950/95 p-6 text-center backdrop-blur-xl">
+          <div className="max-w-md space-y-4 rounded-lg border border-rose-500/50 bg-[#0B0F17]/90 p-6 shadow-2xl">
+            <AlertOctagon className="mx-auto h-12 w-12 text-rose-400" />
+            <h2 className="text-xl font-extrabold tracking-wider text-white">
+              HARD LOCKOUT — STOP TRADING
+            </h2>
+            <p className="text-xs font-semibold text-rose-200">
+              {circuitBreaker.reason}
+            </p>
+            <div className="rounded border border-rose-500/30 bg-rose-950/60 p-3">
+              <p className="text-[10px] uppercase tracking-wider text-rose-300">
+                Reset Otomatis Pukul 00:00 WIB
+              </p>
+              <p className="mt-1 font-mono text-2xl font-extrabold text-white">
+                {countdownWib}
+              </p>
             </div>
           </div>
         </div>
